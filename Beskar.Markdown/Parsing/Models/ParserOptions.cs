@@ -8,7 +8,7 @@ namespace Beskar.Markdown.Parsing.Models;
 
 public sealed class ParserOptions
 {
-   private const int BuiltInNodeTypeCount = (int)NodeType.Variable + 1;
+   private const int BuiltInNodeTypeCount = (int)NodeType.FootnoteReference + 1;
 
    private static readonly ParserOptions _default = CreateDefault(enableVariables: false);
    private static readonly ParserOptions _defaultWithVariables = CreateDefault(enableVariables: true);
@@ -45,6 +45,12 @@ public sealed class ParserOptions
    public bool ParseFrontMatter { get; init; }
 
    public bool EnableVariables { get; init; }
+
+   public bool EnableAutoLinks { get; init; }
+
+   public bool EnableAlertBlocks { get; init; }
+
+   public bool EnableFootnotes { get; init; }
 
    private readonly IBlockParser[] _blockParsers;
    private readonly IBlockParser?[] _blockParserLookup = new IBlockParser?[BuiltInNodeTypeCount];

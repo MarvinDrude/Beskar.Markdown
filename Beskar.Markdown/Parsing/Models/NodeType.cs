@@ -36,7 +36,12 @@ public enum NodeType
    LineBreak,
    StrikeThrough,
    Autolink,
-   Variable
+   Variable,
+
+   // Optional Built-In Extension Nodes
+   AlertBlock,
+   FootnoteDefinition,
+   FootnoteReference
    
    // Custom User Space
 }

@@ -1,5 +1,6 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Rendering.Common;
 using Beskar.Markdown.Rendering.Interfaces;
 using Beskar.Memory.Writers;
 
@@ -18,5 +19,6 @@ public sealed class HtmlDocumentRenderer : INodeRenderer
       RenderOptions options)
    {
       current.RenderChildren(context, rawText, nodes, ref writer, options);
+      FootnoteRenderHelper.RenderHtmlFootnotes(context, rawText, nodes, ref writer, options);
    }
 }

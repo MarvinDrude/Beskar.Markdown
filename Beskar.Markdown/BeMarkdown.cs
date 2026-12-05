@@ -10,7 +10,7 @@ namespace Beskar.Markdown;
 
 public static partial class BeMarkdown
 {
-   public const int BuiltInNodeTypeValueOffset = (int)NodeType.Variable + 1;
+   public const int BuiltInNodeTypeValueOffset = (int)NodeType.FootnoteReference + 1;
 
    [ThreadStatic]
    private static MarkdownContext<object>? _tScratchContext;

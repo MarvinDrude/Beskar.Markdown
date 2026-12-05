@@ -51,7 +51,7 @@
 - **Low Allocation**: Minimizes pressure on the Garbage Collector by using stack-allocated buffers and pooling where possible.
 - **Modern C#**: Built for modern .NET, taking advantage of the latest language and runtime optimizations.
 - **Simplicity**: A clean, easy-to-use API that gets the job done without unnecessary complexity.
-- **Tests**: 1,791 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 1,969 passing tests (652 **CommonMark** Spec Tests)
 
 ## Motivation
 
@@ -82,10 +82,11 @@ Console.WriteLine(html);
 - **Easy to Use**: A clean, intuitive API that makes Markdown processing straightforward.
 - **Extensible**: Easily add support for new Markdown features or extensions.
 - **Direct UTF-8 Output**: Render HTML or plain text directly to `IBufferWriter<byte>`, `Stream`, `Span<byte>`, or `byte[]` without intermediate `string` allocations (supports all extensions, variables, sanitizers, and contextual rendering).
+- **Opt-In Extensions**: Built-in opt-in support for Safe HTML & URL filtering (`WithSafeMode`, `WithDisableHtml`, `WithGfmTagFilter`, `WithSafeUrlFilter`, `WithExternalLinkAttributes`, `WithBaseUrl`, `WithLinkRewriter`), GFM bare autolinks (`WithAutoLinks`), GitHub alert blocks (`WithAlertBlocks`), soft-break-as-`<br />` (`WithSoftBreakAsHardBreak`), and footnotes (`WithFootnotes`) — all disabled by default for zero overhead on the CommonMark path.
 - **Frontmatter**: Built-in support for parsing document frontmatter.
 - **Sluggable Headers**: Automatically generate `id` attributes for headers.
 - **Advanced**: Supports contextual rendering
-- **Tests**: 1,791 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 1,969 passing tests (652 **CommonMark** Spec Tests)
 
 ### Currently Supported Blocks & Inlines
 - **Blocks**:

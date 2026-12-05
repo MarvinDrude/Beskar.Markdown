@@ -35,7 +35,19 @@ public sealed class HtmlVariableRenderer : INodeRenderer
       switch (current.VariableFormat)
       {
          case VariableFormat.Html:
-            writer.WriteNullSafe(value.AsSpan());
+            if (options.DisableHtml)
+            {
+               writer.WriteMarkdownHtmlEncoded(value.AsSpan(), encodeApostrophe: false);
+            }
+            else if (options.EnableGfmTagFilter)
+            {
+               HtmlSafetyHelper.WriteTagFilteredHtml(value.AsSpan(), ref writer);
+            }
+            else
+            {
+               writer.WriteNullSafe(value.AsSpan());
+            }
+
             if (isBlock && options.AddBlockNewLines)
             {
                writer.WriteLine();

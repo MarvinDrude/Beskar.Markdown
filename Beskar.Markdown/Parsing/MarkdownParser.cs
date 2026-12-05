@@ -99,8 +99,23 @@ public ref struct MarkdownParser<TData>(
 
       ApplyLooseListParagraphs();
 
+      if (options.EnableAlertBlocks)
+      {
+         AlertBlockProcessor.Process(_sourceText, ref _arena);
+      }
+
       // Phase 2: Parse inlines across all leaf text containers
       InlineParser<TData>.ParseAll(_sourceText, ref _arena, context, options);
+
+      if (options.EnableFootnotes)
+      {
+         FootnoteProcessor.FinalizeFootnotes(_sourceText, context, ref _arena);
+      }
+
+      if (options.EnableAutoLinks)
+      {
+         ExtendedAutolinkProcessor.Process(_sourceText, ref _arena);
+      }
    }
 
    private static int ContinueOpenBlocks(

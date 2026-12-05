@@ -10,7 +10,7 @@ namespace Beskar.Markdown.Rendering;
 
 public sealed class RenderOptions
 {
-   private const int BuiltInNodeTypeCount = (int)NodeType.Variable + 1;
+   private const int BuiltInNodeTypeCount = (int)NodeType.FootnoteReference + 1;
 
    private static readonly RenderOptions _htmlDefaultShared = new(CreateHtmlRenderers());
    private static readonly RenderOptions _plainDefaultShared = new(CreatePlainRenderers());
@@ -19,11 +19,27 @@ public sealed class RenderOptions
 
    public bool PreserveSoftBreaks { get; set; } = true;
 
+   public bool SoftBreakAsHardBreak { get; set; }
+
    public bool AddBlockNewLines { get; set; } = true;
 
    public bool EnableSluggableHeaders { get; set; }
 
    public bool EnableVariables { get; set; }
+
+   public bool DisableHtml { get; set; }
+
+   public bool EnableGfmTagFilter { get; set; }
+
+   public bool EnableSafeUrlFilter { get; set; }
+
+   public string? ExternalLinkRel { get; set; }
+
+   public bool OpenExternalLinksInNewTab { get; set; }
+
+   public string? BaseUrl { get; set; }
+
+   public Func<string, string?>? LinkRewriter { get; set; }
 
    public int MaxVariableDepth
    {
@@ -82,9 +98,17 @@ public sealed class RenderOptions
       _nodeRendererLookup = source._nodeRendererLookup;
       _customNodeRendererLookup = source._customNodeRendererLookup;
       PreserveSoftBreaks = source.PreserveSoftBreaks;
+      SoftBreakAsHardBreak = source.SoftBreakAsHardBreak;
       AddBlockNewLines = source.AddBlockNewLines;
       EnableSluggableHeaders = source.EnableSluggableHeaders;
       EnableVariables = source.EnableVariables;
+      DisableHtml = source.DisableHtml;
+      EnableGfmTagFilter = source.EnableGfmTagFilter;
+      EnableSafeUrlFilter = source.EnableSafeUrlFilter;
+      ExternalLinkRel = source.ExternalLinkRel;
+      OpenExternalLinksInNewTab = source.OpenExternalLinksInNewTab;
+      BaseUrl = source.BaseUrl;
+      LinkRewriter = source.LinkRewriter;
       MaxVariableDepth = source.MaxVariableDepth;
       CodeBlockRenderer = source.CodeBlockRenderer;
       SanitizerFunc = source.SanitizerFunc;
@@ -129,6 +153,8 @@ public sealed class RenderOptions
       new HtmlTableBodyRenderer(),
       new HtmlTableRowRenderer(),
       new HtmlTableCellRenderer(),
+      new HtmlAlertBlockRenderer(),
+      new HtmlFootnoteDefinitionRenderer(),
       // Default inline renderers
       new HtmlTextRenderer(),
       new HtmlAutolinkRenderer(),
@@ -141,7 +167,8 @@ public sealed class RenderOptions
       new HtmlStrikeThroughRenderer(),
       new HtmlStrongEmphasisRenderer(),
       new HtmlLinkRenderer(),
-      new HtmlVariableRenderer()
+      new HtmlVariableRenderer(),
+      new HtmlFootnoteReferenceRenderer()
    ];
 
    private static INodeRenderer[] CreatePlainRenderers() =>
@@ -163,6 +190,8 @@ public sealed class RenderOptions
       new PlainTableBodyRenderer(),
       new PlainTableRowRenderer(),
       new PlainTableCellRenderer(),
+      new PlainAlertBlockRenderer(),
+      new PlainFootnoteDefinitionRenderer(),
       // Default inline renderers
       new PlainTextRenderer(),
       new PlainAutolinkRenderer(),
@@ -175,6 +204,7 @@ public sealed class RenderOptions
       new PlainStrikeThroughRenderer(),
       new PlainStrongEmphasisRenderer(),
       new PlainLinkRenderer(),
-      new PlainVariableRenderer()
+      new PlainVariableRenderer(),
+      new PlainFootnoteReferenceRenderer()
    ];
 }

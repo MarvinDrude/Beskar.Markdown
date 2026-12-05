@@ -79,6 +79,8 @@ public struct MarkdownNode
    // --- Autolink payload (NodeType.Autolink)
    [FieldOffset(24)]
    public byte IsEmail;
+   [FieldOffset(25)]
+   public byte IsWwwAutolink;
 
    // --- Paragraph payload (NodeType.Paragraph)
    [FieldOffset(24)]
@@ -115,6 +117,22 @@ public struct MarkdownNode
    public VariableFormat VariableFormat;
    [FieldOffset(25)]
    public byte VariableIsBlock;
+
+   // --- AlertBlock payload (NodeType.AlertBlock)
+   [FieldOffset(24)]
+   public AlertKind AlertKind;
+
+   // --- FootnoteDefinition payload (NodeType.FootnoteDefinition)
+   [FieldOffset(24)]
+   public byte FootnoteSawBlankLine;
+
+   // --- FootnoteReference payload (NodeType.FootnoteReference)
+   [FieldOffset(24)]
+   public int FootnoteDefNodeIndex;
+   [FieldOffset(28)]
+   public int FootnoteOrder;
+   [FieldOffset(32)]
+   public int FootnoteRefOccurrence;
 
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static MarkdownNode Create(NodeType type, TextSpan textSpan = default)

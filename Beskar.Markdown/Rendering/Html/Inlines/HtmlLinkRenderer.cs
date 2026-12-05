@@ -1,5 +1,6 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Rendering.Common;
 using Beskar.Markdown.Rendering.Interfaces;
 using Beskar.Memory.Writers;
 
@@ -20,7 +21,14 @@ public sealed class HtmlLinkRenderer : INodeRenderer
       var url = rawText.Slice(current.LinkUrlStart, current.LinkUrlLength);
 
       writer.Write("<a href=\"");
-      writer.WriteCommonMarkdownUrlEncoded(url);
+      HtmlSafetyHelper.WriteResolvedUrl(
+         url,
+         ref writer,
+         options,
+         processEscapes: true,
+         isImage: false,
+         prependHttp: false,
+         out var isExternal);
       writer.Write("\"");
 
       if (current.LinkTitleStart >= 0 && current.LinkTitleLength > 0)
@@ -31,6 +39,8 @@ public sealed class HtmlLinkRenderer : INodeRenderer
             encodeApostrophe: false);
          writer.Write("\"");
       }
+
+      HtmlSafetyHelper.WriteExternalLinkAttributes(ref writer, options, isExternal);
 
       writer.Write(">");
       current.RenderChildren(context, rawText, nodes, ref writer, options);

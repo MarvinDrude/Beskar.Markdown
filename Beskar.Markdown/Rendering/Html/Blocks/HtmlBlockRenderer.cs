@@ -17,6 +17,13 @@ public sealed class HtmlBlockRenderer : INodeRenderer
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
-      HtmlBlockRenderHelper.WriteHtmlBlock(rawText, ref writer, in current, nodes, options.AddBlockNewLines);
+      HtmlBlockRenderHelper.WriteHtmlBlock(
+         rawText,
+         ref writer,
+         in current,
+         nodes,
+         options.AddBlockNewLines,
+         options.DisableHtml,
+         options.EnableGfmTagFilter);
    }
 }

@@ -1,7 +1,7 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Rendering.Common;
 using Beskar.Markdown.Rendering.Interfaces;
-using Beskar.Memory.Buffers;
 using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Rendering.Html.Inlines;
@@ -18,6 +18,18 @@ public sealed class HtmlInlineHtmlRenderer : INodeRenderer
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
-      writer.WriteNullSafe(current.TextSpan.Slice(rawText));
+      var span = current.TextSpan.Slice(rawText);
+      if (options.DisableHtml)
+      {
+         writer.WriteMarkdownHtmlEncoded(span, encodeApostrophe: false);
+      }
+      else if (options.EnableGfmTagFilter)
+      {
+         HtmlSafetyHelper.WriteTagFilteredHtml(span, ref writer);
+      }
+      else
+      {
+         writer.WriteNullSafe(span);
+      }
    }
 }

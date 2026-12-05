@@ -11,7 +11,9 @@ internal static class HtmlBlockRenderHelper
       ref TextWriterIndentSlim writer,
       in MarkdownNode current,
       ReadOnlySpan<MarkdownNode> nodes,
-      bool addTrailingNewLine)
+      bool addTrailingNewLine,
+      bool disableHtml = false,
+      bool enableGfmTagFilter = false)
    {
       if (current.HtmlBlockUsesFragments == 1)
       {
@@ -39,17 +41,37 @@ internal static class HtmlBlockRenderHelper
                WriteSpaces(ref writer, child.LeadingVirtualSpaces);
             }
 
-            writer.WriteNullSafe(child.TextSpan.Slice(rawText));
+            WriteHtmlFragment(child.TextSpan.Slice(rawText), ref writer, disableHtml, enableGfmTagFilter);
          }
       }
       else
       {
-         WriteNormalizedRawText(current.TextSpan.Slice(rawText), ref writer);
+         WriteNormalizedRawText(current.TextSpan.Slice(rawText), ref writer, disableHtml, enableGfmTagFilter);
       }
 
       if (addTrailingNewLine)
       {
          writer.WriteLine();
+      }
+   }
+
+   private static void WriteHtmlFragment(
+      ReadOnlySpan<char> text,
+      ref TextWriterIndentSlim writer,
+      bool disableHtml,
+      bool enableGfmTagFilter)
+   {
+      if (disableHtml)
+      {
+         writer.WriteMarkdownHtmlEncoded(text, encodeApostrophe: false);
+      }
+      else if (enableGfmTagFilter)
+      {
+         HtmlSafetyHelper.WriteTagFilteredHtml(text, ref writer);
+      }
+      else
+      {
+         writer.WriteNullSafe(text);
       }
    }
 
@@ -69,12 +91,16 @@ internal static class HtmlBlockRenderHelper
       }
    }
 
-   private static void WriteNormalizedRawText(ReadOnlySpan<char> text, ref TextWriterIndentSlim writer)
+   private static void WriteNormalizedRawText(
+      ReadOnlySpan<char> text,
+      ref TextWriterIndentSlim writer,
+      bool disableHtml,
+      bool enableGfmTagFilter)
    {
       var crIndex = text.IndexOf('\r');
       if (crIndex == -1)
       {
-         writer.WriteNullSafe(text);
+         WriteHtmlFragment(text, ref writer, disableHtml, enableGfmTagFilter);
          return;
       }
 
@@ -84,14 +110,14 @@ internal static class HtmlBlockRenderHelper
          var rel = text[pos..].IndexOf('\r');
          if (rel == -1)
          {
-            writer.WriteNullSafe(text[pos..]);
+            WriteHtmlFragment(text[pos..], ref writer, disableHtml, enableGfmTagFilter);
             return;
          }
 
          var abs = pos + rel;
          if (abs > pos)
          {
-            writer.WriteNullSafe(text[pos..abs]);
+            WriteHtmlFragment(text[pos..abs], ref writer, disableHtml, enableGfmTagFilter);
          }
 
          writer.WriteLine();

@@ -20,7 +20,15 @@ public sealed class HtmlImageRenderer : INodeRenderer
    {
       var url = rawText.Slice(current.LinkUrlStart, current.LinkUrlLength);
       writer.Write("<img src=\"");
-      writer.WriteCommonMarkdownUrlEncoded(url);
+      HtmlSafetyHelper.WriteResolvedUrl(
+         url,
+         ref writer,
+         options,
+         processEscapes: true,
+         isImage: true,
+         prependHttp: false,
+         out _);
+
       writer.Write("\" alt=\"");
       WriteAltText(context, rawText, ref writer, current.FirstChildIndex, nodes, options);
       writer.Write("\" ");

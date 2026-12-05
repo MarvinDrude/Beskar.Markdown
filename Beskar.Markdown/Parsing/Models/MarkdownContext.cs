@@ -7,6 +7,8 @@ public sealed class MarkdownContext<TData>
    private Dictionary<string, string>? _slugToPlainText;
    private List<HeaderInfo>? _headers;
    private Dictionary<string, string>? _variables;
+   private Dictionary<string, int>? _footnoteDefinitions;
+   private List<FootnoteEntry>? _orderedFootnotes;
 
    public Dictionary<string, int> ReferenceDefinitions => _referenceDefinitions ??= [];
 
@@ -18,6 +20,10 @@ public sealed class MarkdownContext<TData>
 
    public Dictionary<string, string> Variables => _variables ??= [];
 
+   public Dictionary<string, int> FootnoteDefinitions => _footnoteDefinitions ??= [];
+
+   public List<FootnoteEntry> OrderedFootnotes => _orderedFootnotes ??= [];
+
    public Func<string, string?>? VariableResolver { get; set; }
 
    public TData? Data { get; set; }
@@ -25,6 +31,10 @@ public sealed class MarkdownContext<TData>
    internal bool HasReferenceDefinitions => _referenceDefinitions is { Count: > 0 };
 
    internal bool HasVariables => _variables is { Count: > 0 };
+
+   internal bool HasFootnoteDefinitions => _footnoteDefinitions is { Count: > 0 };
+
+   internal bool HasOrderedFootnotes => _orderedFootnotes is { Count: > 0 };
 
    internal int VariableDepth { get; set; }
 
@@ -35,6 +45,8 @@ public sealed class MarkdownContext<TData>
       _slugToPlainText?.Clear();
       _headers?.Clear();
       _variables?.Clear();
+      _footnoteDefinitions?.Clear();
+      _orderedFootnotes?.Clear();
 
       VariableResolver = null;
       Data = default;
