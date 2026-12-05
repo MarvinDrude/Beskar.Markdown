@@ -74,20 +74,14 @@ public static class LinkUtils
       return new string(normalized);
    }
 
-   public static bool IsAsciiPunctuation(char c)
-   {
-      return c is >= '!' and <= '/'
-         or >= ':' and <= '@'
-         or >= '[' and <= '`'
-         or >= '{' and <= '~';
-   }
+   public static bool IsAsciiPunctuation(char c) => CharClassifier.IsAsciiPunctuation(c);
 
    public static bool TryResolveReference<TData>(
       MarkdownContext<TData> context,
       ReadOnlySpan<char> label,
       out int nodeIndex)
    {
-      if (label.IsEmpty)
+      if (label.IsEmpty || !context.HasReferenceDefinitions)
       {
          nodeIndex = -1;
          return false;
@@ -101,6 +95,11 @@ public static class LinkUtils
       var buffer = owner.Span;
 
       var normalized = NormalizeLabel(label, buffer);
+      if (normalized.IsEmpty)
+      {
+         nodeIndex = -1;
+         return false;
+      }
 
       return context.ReferenceDefinitions
          .GetAlternateLookup<ReadOnlySpan<char>>()
@@ -117,8 +116,7 @@ public static class LinkUtils
          {
             if (len >= destination.Length) return -1;
 
-            // ASCII bitwise math is maybe? faster than char.ToLowerInvariant
-            destination[len++] = (char)(c | 0x20);
+            destination[len++] = char.IsAsciiLetterUpper(c) ? (char)(c | 0x20) : c;
             continue;
          }
 

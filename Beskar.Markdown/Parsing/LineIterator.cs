@@ -3,8 +3,8 @@
 namespace Beskar.Markdown.Parsing;
 
 public ref struct LineIterator(
-   ReadOnlySpan<char> rawText, 
-   int initialOffset = 0, 
+   ReadOnlySpan<char> rawText,
+   int initialOffset = 0,
    ReadOnlySpan<char> fullText = default)
 {
    private readonly ReadOnlySpan<char> _rawTextFull = fullText.IsEmpty ? rawText : fullText;
@@ -20,18 +20,20 @@ public ref struct LineIterator(
          return false;
       }
 
-      var index = _rawText.IndexOf('\n');
+      var index = _rawText.IndexOfAny('\n', '\r');
       int lineLengthWithSeparator;
       ReadOnlySpan<char> line;
 
       if (index >= 0)
       {
          line = _rawText[..index];
-         lineLengthWithSeparator = index + 1;
-
-         if (line.Length > 0 && line[^1] == '\r')
+         if (_rawText[index] == '\r' && index + 1 < _rawText.Length && _rawText[index + 1] == '\n')
          {
-            line = line[..^1];
+            lineLengthWithSeparator = index + 2;
+         }
+         else
+         {
+            lineLengthWithSeparator = index + 1;
          }
       }
       else
