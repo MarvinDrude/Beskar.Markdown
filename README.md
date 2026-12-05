@@ -51,7 +51,7 @@
 - **Low Allocation**: Minimizes pressure on the Garbage Collector by using stack-allocated buffers and pooling where possible.
 - **Modern C#**: Built for modern .NET, taking advantage of the latest language and runtime optimizations.
 - **Simplicity**: A clean, easy-to-use API that gets the job done without unnecessary complexity.
-- **Tests**: 1,969 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 2,039 passing tests (652 **CommonMark** Spec Tests)
 
 ## Motivation
 
@@ -82,11 +82,11 @@ Console.WriteLine(html);
 - **Easy to Use**: A clean, intuitive API that makes Markdown processing straightforward.
 - **Extensible**: Easily add support for new Markdown features or extensions.
 - **Direct UTF-8 Output**: Render HTML or plain text directly to `IBufferWriter<byte>`, `Stream`, `Span<byte>`, or `byte[]` without intermediate `string` allocations (supports all extensions, variables, sanitizers, and contextual rendering).
-- **Opt-In Extensions**: Built-in opt-in support for Safe HTML & URL filtering (`WithSafeMode`, `WithDisableHtml`, `WithGfmTagFilter`, `WithSafeUrlFilter`, `WithExternalLinkAttributes`, `WithBaseUrl`, `WithLinkRewriter`), GFM bare autolinks (`WithAutoLinks`), GitHub alert blocks (`WithAlertBlocks`), soft-break-as-`<br />` (`WithSoftBreakAsHardBreak`), and footnotes (`WithFootnotes`) — all disabled by default for zero overhead on the CommonMark path.
+- **Opt-In Extensions**: Built-in opt-in support for Safe HTML & URL filtering (`WithSafeMode`, `WithDisableHtml`, `WithGfmTagFilter`, `WithSafeUrlFilter`, `WithExternalLinkAttributes`, `WithBaseUrl`, `WithLinkRewriter`), GFM bare autolinks (`WithAutoLinks`), GitHub alert blocks (`WithAlertBlocks`), soft-break-as-`<br />` (`WithSoftBreakAsHardBreak`), footnotes (`WithFootnotes`), LaTeX/KaTeX math (`WithMathematics`), custom containers (`WithCustomContainers`), and emphasis extras (`WithEmphasisExtras`) — all disabled by default for zero overhead on the CommonMark path.
 - **Frontmatter**: Built-in support for parsing document frontmatter.
 - **Sluggable Headers**: Automatically generate `id` attributes for headers.
 - **Advanced**: Supports contextual rendering
-- **Tests**: 1,969 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 2,039 passing tests (652 **CommonMark** Spec Tests)
 
 ### Currently Supported Blocks & Inlines
 - **Blocks**:
@@ -117,10 +117,13 @@ All extensions below are **disabled by default** to keep standard CommonMark ren
 - **Blocks & Document**:
     - **YAML Frontmatter** (`WithFrontMatter()`) — parses leading `--- ... ---` metadata into `Context.FrontMatter`
     - **GitHub Alert / Callout Blocks** (`WithAlertBlocks()`) — renders `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and `[!CAUTION]` callouts
+    - **Custom Containers / Admonitions** (`WithCustomContainers()`) — renders fenced `:::warning [Title] ... :::` blocks (with arbitrary nested fence depths) as `<div class="...">`
+    - **Mathematics / LaTeX** (`WithMathematics()`) — renders inline `$...$` / `$$...$$` as `<span class="math">` and display `$$ ... $$` blocks as `<div class="math">` without Markdown mangling `_` or `*`
     - **Footnotes** (`WithFootnotes()`) — parses `[^1]` references and `[^1]: ...` definitions (including multi-paragraph and nested blocks) with reading-order numbering and back-links
     - **Template Variables** (`WithVariables()`) — expands block and inline `{{name}}`, `{{name:md}}`, and `{{name::html}}` placeholders
 - **Inlines & Rendering**:
     - **GFM Bare Autolinks** (`WithAutoLinks()`) — automatically links bare `http://`, `https://`, `www.`, and email addresses per GFM §6.5
+    - **Emphasis Extras** (`WithEmphasisExtras()`) — adds `==marked==` (`<mark>`), `++inserted++` (`<ins>`), `^superscript^` (`<sup>`), and `~subscript~` (`<sub>`) alongside `~~strikethrough~~`
     - **Soft Breaks as Hard `<br />`** (`WithSoftBreakAsHardBreak()`) — renders single newlines inside paragraphs as `<br />`
     - **Sluggable Headers** (`WithSluggableHeaders()`) — generates unique heading `id` attributes and populates `Context.Headers`
     - **Code Block Interception** (`WithCodeBlockRenderer(...)`) — intercepts fenced and indented code blocks for custom syntax highlighting or diagram wrappers
@@ -139,6 +142,9 @@ var options = MarkdownOptionBuilder.Create()
     .WithAlertBlocks()
     .WithSoftBreakAsHardBreak()
     .WithFootnotes()
+    .WithMathematics()
+    .WithCustomContainers()
+    .WithEmphasisExtras()
     .Build();
 
 string html = BeMarkdown.ToHtml(markdown, options);

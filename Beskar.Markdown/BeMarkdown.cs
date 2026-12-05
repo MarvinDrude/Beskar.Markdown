@@ -17,7 +17,7 @@ public static partial class BeMarkdown
    /// Starting numeric identifier reserved for custom user-defined <see cref="NodeType"/> values in extensions.
    /// Custom node type IDs should be greater than or equal to this offset to avoid colliding with built-in nodes.
    /// </summary>
-   public const int BuiltInNodeTypeValueOffset = (int)NodeType.FootnoteReference + 1;
+   public const int BuiltInNodeTypeValueOffset = (int)NodeType.Subscript + 1;
 
    [ThreadStatic]
    private static MarkdownContext<object>? _tScratchContext;

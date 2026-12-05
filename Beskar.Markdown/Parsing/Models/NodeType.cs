@@ -41,7 +41,14 @@ public enum NodeType
    // Optional Built-In Extension Nodes
    AlertBlock,
    FootnoteDefinition,
-   FootnoteReference
+   FootnoteReference,
+   MathBlock,
+   MathInline,
+   CustomContainer,
+   Marked,
+   Inserted,
+   Superscript,
+   Subscript
    
    // Custom User Space
 }

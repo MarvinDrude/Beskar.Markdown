@@ -88,6 +88,8 @@ internal static class ExtendedAutolinkProcessor
             case NodeType.LinkReferenceDefinition:
             case NodeType.FootnoteReference:
             case NodeType.Variable:
+            case NodeType.MathBlock:
+            case NodeType.MathInline:
                prevIdx = childIdx;
                childIdx = nextSibling;
                continue;

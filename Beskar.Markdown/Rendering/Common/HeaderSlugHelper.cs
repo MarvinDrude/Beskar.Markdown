@@ -74,7 +74,7 @@ internal static class HeaderSlugHelper
       {
          ref readonly var child = ref nodes[childIdx];
 
-         if (child.Type is NodeType.Text or NodeType.InlineCode or NodeType.Autolink)
+         if (child.Type is NodeType.Text or NodeType.InlineCode or NodeType.Autolink or NodeType.MathInline)
          {
             var text = rawText.Slice(child.TextSpan.Start, child.TextSpan.Length);
             plainTextWriter.Write(text);

@@ -63,6 +63,7 @@ public sealed class HtmlImageRenderer : INodeRenderer
                writer.WriteHtmlDecodedAndEncoded(child.TextSpan.Slice(rawText), encodeApostrophe: false);
                break;
             case NodeType.Autolink:
+            case NodeType.MathInline:
                writer.WriteMarkdownHtmlEncoded(child.TextSpan.Slice(rawText), encodeApostrophe: false);
                break;
             case NodeType.InlineHtml:

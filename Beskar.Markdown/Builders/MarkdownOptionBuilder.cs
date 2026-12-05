@@ -40,6 +40,9 @@ public sealed class MarkdownOptionBuilder
    private bool _enableAutoLinks;
    private bool _enableAlertBlocks;
    private bool _enableFootnotes;
+   private bool _enableMathematics;
+   private bool _enableCustomContainers;
+   private bool _enableEmphasisExtras;
 
    private MarkdownOptionBuilder()
    {
@@ -216,6 +219,39 @@ public sealed class MarkdownOptionBuilder
    }
 
    /// <summary>
+   /// Enables LaTeX/KaTeX mathematics syntax: inline math (<c>$...$</c> and <c>$$...$$</c>) rendered as
+   /// <c>&lt;span class="math"&gt;</c>, and display math blocks (<c>$$ ... $$</c>) rendered as <c>&lt;div class="math"&gt;</c>.
+   /// </summary>
+   /// <param name="enable"><see langword="true"/> to enable mathematics parsing; otherwise <see langword="false"/>.</param>
+   public MarkdownOptionBuilder WithMathematics(bool enable = true)
+   {
+      _enableMathematics = enable;
+      return this;
+   }
+
+   /// <summary>
+   /// Enables fenced custom container / admonition blocks (<c>:::warning ... :::</c>, with optional title and nested fences)
+   /// rendered as <c>&lt;div class="..."&gt;</c>.
+   /// </summary>
+   /// <param name="enable"><see langword="true"/> to enable custom container blocks; otherwise <see langword="false"/>.</param>
+   public MarkdownOptionBuilder WithCustomContainers(bool enable = true)
+   {
+      _enableCustomContainers = enable;
+      return this;
+   }
+
+   /// <summary>
+   /// Enables extra inline emphasis syntax: <c>==marked==</c> (<c>&lt;mark&gt;</c>), <c>++inserted++</c> (<c>&lt;ins&gt;</c>),
+   /// <c>^superscript^</c> (<c>&lt;sup&gt;</c>), and <c>~subscript~</c> (<c>&lt;sub&gt;</c>).
+   /// </summary>
+   /// <param name="enable"><see langword="true"/> to enable emphasis extras; otherwise <see langword="false"/>.</param>
+   public MarkdownOptionBuilder WithEmphasisExtras(bool enable = true)
+   {
+      _enableEmphasisExtras = enable;
+      return this;
+   }
+
+   /// <summary>
    /// Controls whether trailing newlines are emitted after rendered block elements (default: <see langword="true"/>).
    /// </summary>
    /// <param name="addBlockNewLines"><see langword="true"/> to emit trailing newlines after blocks; otherwise <see langword="false"/>.</param>
@@ -351,6 +387,50 @@ public sealed class MarkdownOptionBuilder
          }
       }
 
+      if (_enableMathematics)
+      {
+         if (!blockParsers.Any(p => p is MathBlockParser))
+         {
+            blockParsers.Add(new MathBlockParser());
+         }
+
+         if (!inlineParsers.Any(p => p is MathInlineParser))
+         {
+            inlineParsers.Add(new MathInlineParser());
+         }
+      }
+
+      if (_enableCustomContainers)
+      {
+         if (!blockParsers.Any(p => p is CustomContainerParser))
+         {
+            blockParsers.Add(new CustomContainerParser());
+         }
+      }
+
+      if (_enableEmphasisExtras)
+      {
+         if (!inlineParsers.Any(p => p is MarkedParser))
+         {
+            inlineParsers.Add(new MarkedParser());
+         }
+
+         if (!inlineParsers.Any(p => p is InsertedParser))
+         {
+            inlineParsers.Add(new InsertedParser());
+         }
+
+         if (!inlineParsers.Any(p => p is SuperscriptParser))
+         {
+            inlineParsers.Add(new SuperscriptParser());
+         }
+
+         if (!inlineParsers.Any(p => p is SubscriptParser))
+         {
+            inlineParsers.Add(new SubscriptParser());
+         }
+      }
+
       return new MarkdownOptions
       {
          RenderOptions = new RenderOptions(htmlRenderers)
@@ -388,7 +468,10 @@ public sealed class MarkdownOptionBuilder
             EnableVariables = _enableVariables,
             EnableAutoLinks = _enableAutoLinks,
             EnableAlertBlocks = _enableAlertBlocks,
-            EnableFootnotes = _enableFootnotes
+            EnableFootnotes = _enableFootnotes,
+            EnableMathematics = _enableMathematics,
+            EnableCustomContainers = _enableCustomContainers,
+            EnableEmphasisExtras = _enableEmphasisExtras
          }
       };
    }

@@ -10,7 +10,7 @@ namespace Beskar.Markdown.Rendering;
 
 public sealed class RenderOptions
 {
-   private const int BuiltInNodeTypeCount = (int)NodeType.FootnoteReference + 1;
+   private const int BuiltInNodeTypeCount = (int)NodeType.Subscript + 1;
 
    private static readonly RenderOptions _htmlDefaultShared = new(CreateHtmlRenderers());
    private static readonly RenderOptions _plainDefaultShared = new(CreatePlainRenderers());
@@ -155,6 +155,8 @@ public sealed class RenderOptions
       new HtmlTableCellRenderer(),
       new HtmlAlertBlockRenderer(),
       new HtmlFootnoteDefinitionRenderer(),
+      new HtmlMathBlockRenderer(),
+      new HtmlCustomContainerRenderer(),
       // Default inline renderers
       new HtmlTextRenderer(),
       new HtmlAutolinkRenderer(),
@@ -168,7 +170,12 @@ public sealed class RenderOptions
       new HtmlStrongEmphasisRenderer(),
       new HtmlLinkRenderer(),
       new HtmlVariableRenderer(),
-      new HtmlFootnoteReferenceRenderer()
+      new HtmlFootnoteReferenceRenderer(),
+      new HtmlMathInlineRenderer(),
+      new HtmlMarkedRenderer(),
+      new HtmlInsertedRenderer(),
+      new HtmlSuperscriptRenderer(),
+      new HtmlSubscriptRenderer()
    ];
 
    private static INodeRenderer[] CreatePlainRenderers() =>
@@ -192,6 +199,8 @@ public sealed class RenderOptions
       new PlainTableCellRenderer(),
       new PlainAlertBlockRenderer(),
       new PlainFootnoteDefinitionRenderer(),
+      new PlainMathBlockRenderer(),
+      new PlainCustomContainerRenderer(),
       // Default inline renderers
       new PlainTextRenderer(),
       new PlainAutolinkRenderer(),
@@ -205,6 +214,11 @@ public sealed class RenderOptions
       new PlainStrongEmphasisRenderer(),
       new PlainLinkRenderer(),
       new PlainVariableRenderer(),
-      new PlainFootnoteReferenceRenderer()
+      new PlainFootnoteReferenceRenderer(),
+      new PlainMathInlineRenderer(),
+      new PlainMarkedRenderer(),
+      new PlainInsertedRenderer(),
+      new PlainSuperscriptRenderer(),
+      new PlainSubscriptRenderer()
    ];
 }

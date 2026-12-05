@@ -134,6 +134,30 @@ public struct MarkdownNode
    [FieldOffset(32)]
    public int FootnoteRefOccurrence;
 
+   // --- MathBlock payload (NodeType.MathBlock)
+   [FieldOffset(24)]
+   public ushort MathBlockIndent;
+   [FieldOffset(26)]
+   public ushort MathBlockFenceCount;
+   [FieldOffset(28)]
+   public byte MathBlockUsesFragments;
+
+   // --- MathInline payload (NodeType.MathInline)
+   [FieldOffset(24)]
+   public byte MathInlineIsDisplay;
+
+   // --- CustomContainer payload (NodeType.CustomContainer)
+   [FieldOffset(24)]
+   public int ContainerInfoStart; // -1 when no info/class
+   [FieldOffset(28)]
+   public int ContainerInfoLength;
+   [FieldOffset(32)]
+   public int ContainerTitleStart; // -1 when no title
+   [FieldOffset(36)]
+   public ushort ContainerTitleLength;
+   [FieldOffset(38)]
+   public ushort ContainerFenceCount;
+
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static MarkdownNode Create(NodeType type, TextSpan textSpan = default)
    {
