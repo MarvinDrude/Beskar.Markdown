@@ -1,4 +1,8 @@
+using System.Buffers;
+using System.Reflection;
+using System.Text;
 using Beskar.Markdown.Builders;
+using Beskar.Markdown.Parsing.Models;
 
 namespace Beskar.Markdown.Tests.Features;
 
@@ -147,5 +151,159 @@ public sealed class FrontMatterComprehensiveTests
          "<h1 id=\"overview\">Overview</h1><p>See <a href=\"https://docs.example.com\" title=\"Docs\">Docs</a> for Beskar <strong>details</strong>.</p>");
       await Assert.That(result.PlainText).IsEqualTo(
          "OverviewSee Docs (https://docs.example.com) for Beskar details.");
+      await Assert.That(result.Context.RawFrontMatter).IsNotNull();
+      await Assert.That(result.Context.RawFrontMatter!).Contains("title: Release Notes");
+   }
+
+   [Test]
+   public async Task WithRawFrontMatterExposesRawNestedYamlWithoutPollutingFlatDictionary()
+   {
+      const string markdown =
+         """
+         ---
+         title: Deep YAML
+         tags:
+           - dotnet
+           - aot
+         meta:
+           nested: true
+         ---
+         # Heading
+         """;
+
+      var rawOnlyOptions = MarkdownOptionBuilder.Create()
+         .WithRawFrontMatter()
+         .WithAddBlockNewLines(false)
+         .Build();
+
+      var result = BeMarkdown.Parse(markdown, rawOnlyOptions);
+      await Assert.That(result.Html).IsEqualTo("<h1>Heading</h1>");
+      await Assert.That(result.Context.FrontMatter).IsEmpty();
+      await Assert.That(result.Context.RawFrontMatter!.Replace("\r\n", "\n")).IsEqualTo(
+         "title: Deep YAML\ntags:\n  - dotnet\n  - aot\nmeta:\n  nested: true\n");
+
+      // With parseKeyValues: true, populates both RawFrontMatter and FrontMatter
+      var bothOptions = MarkdownOptionBuilder.Create()
+         .WithRawFrontMatter(parseKeyValues: true)
+         .WithAddBlockNewLines(false)
+         .Build();
+
+      var bothResult = BeMarkdown.Parse(markdown, bothOptions);
+      await Assert.That(bothResult.Context.RawFrontMatter).IsNotNull();
+      await Assert.That(bothResult.Context.FrontMatter["title"]).IsEqualTo("Deep YAML");
+   }
+
+   [Test]
+   public async Task CustomFrontMatterHandlerReceivesRawSpanAndSupportsZeroAllocUtf8Path()
+   {
+      const string markdown =
+         """
+         +++
+         title = "TOML Post"
+         draft = false
+         +++
+         Hello **world**!
+         """;
+
+      var capturedLength = 0;
+      var options = MarkdownOptionBuilder.Create()
+         .WithFrontMatter((raw, dict) =>
+         {
+            capturedLength = raw.Length;
+            foreach (var line in raw.EnumerateLines())
+            {
+               var eq = line.IndexOf('=');
+               if (eq > 0)
+               {
+                  var k = line[..eq].Trim().ToString();
+                  var v = line[(eq + 1)..].Trim().Trim('"').ToString();
+                  dict[k] = v;
+               }
+            }
+         })
+         .Build();
+
+      var result = BeMarkdown.Parse(markdown, options);
+      await Assert.That(capturedLength).IsGreaterThan(0);
+      await Assert.That(result.Context.RawFrontMatter).IsNull(); // preserveRawFrontMatter defaulted to false
+      await Assert.That(result.Context.FrontMatter["title"]).IsEqualTo("TOML Post");
+      await Assert.That(result.Context.FrontMatter["draft"]).IsEqualTo("false");
+      await Assert.That(result.Html).IsEqualTo("<p>Hello <strong>world</strong>!</p>\n");
+
+      // With preserveRawFrontMatter: true
+      var preserveOpts = MarkdownOptionBuilder.Create()
+         .WithFrontMatter((_, dict) => dict["custom"] = "yes", preserveRawFrontMatter: true)
+         .Build();
+      var preserved = BeMarkdown.Parse(markdown, preserveOpts);
+      await Assert.That(preserved.Context.FrontMatter["custom"]).IsEqualTo("yes");
+      await Assert.That(preserved.Context.RawFrontMatter).Contains("title = \"TOML Post\"");
+
+      // Null handler throws
+      await Assert.That(() => MarkdownOptionBuilder.Create().WithFrontMatter((FrontMatterHandler)null!))
+         .Throws<ArgumentNullException>();
+
+      // Zero-allocation span-only handler with WriteHtmlUtf8 on warm call
+      var lineCount = 0;
+      var zeroAllocOpts = MarkdownOptionBuilder.Create()
+         .WithFrontMatter((raw, _) =>
+         {
+            var count = 0;
+            foreach (var line in raw.EnumerateLines())
+            {
+               if (!line.IsEmpty) count++;
+            }
+            lineCount = count;
+         })
+         .Build();
+
+      var bw = new ArrayBufferWriter<byte>(256);
+      BeMarkdown.WriteHtmlUtf8(markdown, bw, zeroAllocOpts);
+
+      bw.ResetWrittenCount();
+      var before = GC.GetAllocatedBytesForCurrentThread();
+      var written = BeMarkdown.WriteHtmlUtf8(markdown, bw, zeroAllocOpts);
+      var after = GC.GetAllocatedBytesForCurrentThread();
+
+      await Assert.That(lineCount).IsGreaterThan(0);
+      await Assert.That(written).IsGreaterThan(0);
+      await Assert.That(Encoding.UTF8.GetString(bw.WrittenSpan)).IsEqualTo("<p>Hello <strong>world</strong>!</p>\n");
+      await Assert.That(after - before).IsEqualTo(0);
+   }
+
+   [Test]
+   public async Task YamlDotDotDotClosingFenceAndUnclosedTomlFallbackWorkCleanly()
+   {
+      const string dotClosed = "---\ntitle: YamlDocEnd\n...\n# Body";
+      var opts = MarkdownOptionBuilder.Create()
+         .WithFrontMatter()
+         .WithAddBlockNewLines(false)
+         .Build();
+
+      var result = BeMarkdown.Parse(dotClosed, opts);
+      await Assert.That(result.Context.FrontMatter["title"]).IsEqualTo("YamlDocEnd");
+      await Assert.That(result.Context.RawFrontMatter).IsEqualTo("title: YamlDocEnd\n");
+      await Assert.That(result.Html).IsEqualTo("<h1>Body</h1>");
+
+      // Unclosed +++ falls back to normal paragraph
+      const string unclosedToml = "+++\ntitle = \"nope\"\n# Body";
+      var fallback = BeMarkdown.Parse(unclosedToml, opts);
+      await Assert.That(fallback.Context.RawFrontMatter).IsNull();
+      await Assert.That(fallback.Context.FrontMatter).IsEmpty();
+      await Assert.That(fallback.Html).Contains("+++");
+
+      // Document without frontmatter leaves RawFrontMatter null
+      var noFm = BeMarkdown.Parse("# Plain", opts);
+      await Assert.That(noFm.Context.RawFrontMatter).IsNull();
+   }
+
+   [Test]
+   public async Task AssemblyDeclaresNativeAotAndTrimmingCompatibility()
+   {
+      var metadata = typeof(BeMarkdown).Assembly
+         .GetCustomAttributes<AssemblyMetadataAttribute>()
+         .ToDictionary(a => a.Key, a => a.Value);
+
+      await Assert.That(metadata.GetValueOrDefault("IsTrimmable")).IsEqualTo("True");
+      await Assert.That(metadata.GetValueOrDefault("IsAotCompatible")).IsEqualTo("True");
    }
 }

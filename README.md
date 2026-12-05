@@ -51,7 +51,8 @@
 - **Low Allocation**: Minimizes pressure on the Garbage Collector by using stack-allocated buffers and pooling where possible.
 - **Modern C#**: Built for modern .NET, taking advantage of the latest language and runtime optimizations.
 - **Simplicity**: A clean, easy-to-use API that gets the job done without unnecessary complexity.
-- **Tests**: 2,040 passing tests (652 **CommonMark** Spec Tests)
+- **NativeAOT & Trimming Ready**: 100% reflection-free (`IsAotCompatible` & `IsTrimmable`).
+- **Tests**: 2,044 passing tests (652 **CommonMark** Spec Tests)
 
 ## Motivation
 
@@ -83,10 +84,11 @@ Console.WriteLine(html);
 - **Extensible**: Easily add support for new Markdown features or extensions.
 - **Direct UTF-8 Output**: Render HTML or plain text directly to `IBufferWriter<byte>`, `Stream`, `Span<byte>`, or `byte[]` without intermediate `string` allocations (supports all extensions, variables, sanitizers, and contextual rendering).
 - **Opt-In Extensions**: Built-in opt-in support for Safe HTML & URL filtering (`WithSafeMode`, `WithDisableHtml`, `WithGfmTagFilter`, `WithSafeUrlFilter`, `WithExternalLinkAttributes`, `WithBaseUrl`, `WithLinkRewriter`), GFM bare autolinks (`WithAutoLinks`), GitHub alert blocks (`WithAlertBlocks`), soft-break-as-`<br />` (`WithSoftBreakAsHardBreak`), footnotes (`WithFootnotes`), LaTeX/KaTeX math (`WithMathematics`), custom containers (`WithCustomContainers`), and emphasis extras (`WithEmphasisExtras`) — all disabled by default for zero overhead on the CommonMark path.
-- **Frontmatter**: Built-in support for parsing document frontmatter.
+- **Frontmatter**: Built-in support for parsing YAML/TOML frontmatter (`---`, `...`, `+++`), raw frontmatter access, and custom span handlers.
+- **NativeAOT Ready**: Marked `IsAotCompatible` and `IsTrimmable` with zero reflection.
 - **Sluggable Headers**: Automatically generate `id` attributes for headers.
 - **Advanced**: Supports contextual rendering
-- **Tests**: 2,040 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 2,044 passing tests (652 **CommonMark** Spec Tests)
 
 ### Currently Supported Blocks & Inlines
 - **Blocks**:
@@ -115,7 +117,7 @@ Console.WriteLine(html);
 All extensions below are **disabled by default** to keep standard CommonMark rendering as fast and allocation-free as possible, and can be enabled via `MarkdownOptionBuilder`:
 
 - **Blocks & Document**:
-    - **YAML Frontmatter** (`WithFrontMatter()`) — parses leading `--- ... ---` metadata into `Context.FrontMatter`
+    - **YAML / TOML Frontmatter** (`WithFrontMatter()`, `WithRawFrontMatter()`, `WithFrontMatter(FrontMatterHandler)`) — parses `--- ... ---`, `--- ... ...`, or `+++ ... +++` metadata into `Context.FrontMatter`, exposes `Context.RawFrontMatter`, or hands the raw `ReadOnlySpan<char>` to a custom handler
     - **GitHub Alert / Callout Blocks** (`WithAlertBlocks()`) — renders `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and `[!CAUTION]` callouts
     - **Custom Containers / Admonitions** (`WithCustomContainers()`) — renders fenced `:::warning [Title] ... :::` blocks (with arbitrary nested fence depths) as `<div class="...">`
     - **Mathematics / LaTeX** (`WithMathematics()`) — renders inline `$...$` / `$$...$$` as `<span class="math">` and display `$$ ... $$` blocks as `<div class="math">` without Markdown mangling `_` or `*`
@@ -225,6 +227,26 @@ var result = BeMarkdown.Parse(markdown, options);
 
 Console.WriteLine(result.Context.FrontMatter["title"]); // My Awesome Page
 Console.WriteLine(result.Html); // <h1>Content</h1>
+```
+
+If you want to parse nested YAML or TOML (`+++ ... +++`) with your own deserializer (such as `YamlDotNet` or `Tomlyn`), use `WithRawFrontMatter()` to inspect `result.Context.RawFrontMatter` directly, or pass a custom span-based `FrontMatterHandler`:
+
+```csharp
+// Expose raw YAML/TOML without running the built-in flat key:value parser
+var rawOptions = MarkdownOptionBuilder.Create()
+    .WithRawFrontMatter()
+    .Build();
+
+var rawResult = BeMarkdown.Parse(markdown, rawOptions);
+string? rawYaml = rawResult.Context.RawFrontMatter;
+
+// Or handle the raw ReadOnlySpan<char> directly (zero-allocation friendly)
+var customOptions = MarkdownOptionBuilder.Create()
+    .WithFrontMatter((rawSpan, frontMatter) =>
+    {
+        // Parse rawSpan directly and optionally populate frontMatter
+    })
+    .Build();
 ```
 
 ## Sluggable Headers

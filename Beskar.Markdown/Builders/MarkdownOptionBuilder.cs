@@ -37,6 +37,9 @@ public sealed class MarkdownOptionBuilder
    // parser options
    private int _maxBlockDepth = 16;
    private bool _parseFrontMatter;
+   private bool _parseFrontMatterKeyValues = true;
+   private bool _preserveRawFrontMatter;
+   private FrontMatterHandler? _frontMatterHandler;
    private bool _enableAutoLinks;
    private bool _enableAlertBlocks;
    private bool _enableFootnotes;
@@ -69,13 +72,59 @@ public sealed class MarkdownOptionBuilder
    }
 
    /// <summary>
-   /// Enables or disables YAML-style frontmatter parsing (<c>--- ... ---</c>) at the start of the document.
-   /// Parsed key-value pairs are populated on <see cref="MarkdownContext{TData}.FrontMatter"/>.
+   /// Enables or disables YAML/TOML frontmatter parsing (<c>--- ... ---</c>, <c>--- ... ...</c>, or <c>+++ ... +++</c>) at the start of the document.
+   /// Parsed key-value pairs are populated on <see cref="MarkdownContext{TData}.FrontMatter"/> and the raw frontmatter text
+   /// is stored on <see cref="MarkdownContext{TData}.RawFrontMatter"/>.
    /// </summary>
    /// <param name="enable"><see langword="true"/> to parse frontmatter; otherwise <see langword="false"/>.</param>
    public MarkdownOptionBuilder WithFrontMatter(bool enable = true)
    {
       _parseFrontMatter = enable;
+      _parseFrontMatterKeyValues = enable;
+      _preserveRawFrontMatter = enable;
+      if (!enable)
+      {
+         _frontMatterHandler = null;
+      }
+
+      return this;
+   }
+
+   /// <summary>
+   /// Enables frontmatter extraction and stores the raw content between the fences on <see cref="MarkdownContext{TData}.RawFrontMatter"/>,
+   /// optionally skipping the built-in flat <c>key: value</c> parser (ideal when deserializing full YAML/TOML with a dedicated parser).
+   /// </summary>
+   /// <param name="parseKeyValues">
+   /// <see langword="false"/> (default) to skip built-in flat key-value parsing and expose only <see cref="MarkdownContext{TData}.RawFrontMatter"/>;
+   /// <see langword="true"/> to populate both <see cref="MarkdownContext{TData}.RawFrontMatter"/> and <see cref="MarkdownContext{TData}.FrontMatter"/>.
+   /// </param>
+   public MarkdownOptionBuilder WithRawFrontMatter(bool parseKeyValues = false)
+   {
+      _parseFrontMatter = true;
+      _parseFrontMatterKeyValues = parseKeyValues;
+      _preserveRawFrontMatter = true;
+      _frontMatterHandler = null;
+      return this;
+   }
+
+   /// <summary>
+   /// Enables frontmatter extraction using a custom <see cref="FrontMatterHandler"/> callback that receives the raw frontmatter
+   /// <see cref="ReadOnlySpan{T}"/> directly (replacing the built-in flat <c>key: value</c> parser).
+   /// </summary>
+   /// <param name="handler">Custom callback invoked with the raw frontmatter span and the context's frontmatter dictionary.</param>
+   /// <param name="preserveRawFrontMatter">
+   /// When <see langword="true"/>, also stores the raw frontmatter string on <see cref="MarkdownContext{TData}.RawFrontMatter"/>.
+   /// Leave <see langword="false"/> (default) to avoid allocating a raw frontmatter string when parsing directly from the span.
+   /// </param>
+   public MarkdownOptionBuilder WithFrontMatter(
+      FrontMatterHandler handler,
+      bool preserveRawFrontMatter = false)
+   {
+      ArgumentNullException.ThrowIfNull(handler);
+      _parseFrontMatter = true;
+      _parseFrontMatterKeyValues = false;
+      _preserveRawFrontMatter = preserveRawFrontMatter;
+      _frontMatterHandler = handler;
       return this;
    }
 
@@ -465,6 +514,9 @@ public sealed class MarkdownOptionBuilder
             MaxBlockDepth = _maxBlockDepth,
             MaxVariableDepth = _maxVariableDepth,
             ParseFrontMatter = _parseFrontMatter,
+            ParseFrontMatterKeyValues = _parseFrontMatterKeyValues,
+            PreserveRawFrontMatter = _preserveRawFrontMatter,
+            FrontMatterHandler = _frontMatterHandler,
             EnableVariables = _enableVariables,
             EnableAutoLinks = _enableAutoLinks,
             EnableAlertBlocks = _enableAlertBlocks,

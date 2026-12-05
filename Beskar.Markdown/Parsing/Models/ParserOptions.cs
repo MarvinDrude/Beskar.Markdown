@@ -44,6 +44,12 @@ public sealed class ParserOptions
 
    public bool ParseFrontMatter { get; init; }
 
+   public bool ParseFrontMatterKeyValues { get; init; } = true;
+
+   public bool PreserveRawFrontMatter { get; init; }
+
+   public FrontMatterHandler? FrontMatterHandler { get; init; }
+
    public bool EnableVariables { get; init; }
 
    public bool EnableAutoLinks { get; init; }

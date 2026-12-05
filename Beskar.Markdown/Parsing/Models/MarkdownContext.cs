@@ -14,6 +14,12 @@ public sealed class MarkdownContext<TData>
 
    public Dictionary<string, string> FrontMatter => _frontMatter ??= [];
 
+   /// <summary>
+   /// Raw frontmatter content between the opening and closing fences when frontmatter preservation is enabled;
+   /// otherwise <see langword="null"/>.
+   /// </summary>
+   public string? RawFrontMatter { get; set; }
+
    public Dictionary<string, string> SlugToPlainText => _slugToPlainText ??= [];
 
    public List<HeaderInfo> Headers => _headers ??= [];
@@ -42,6 +48,7 @@ public sealed class MarkdownContext<TData>
    {
       _referenceDefinitions?.Clear();
       _frontMatter?.Clear();
+      RawFrontMatter = null;
       _slugToPlainText?.Clear();
       _headers?.Clear();
       _variables?.Clear();

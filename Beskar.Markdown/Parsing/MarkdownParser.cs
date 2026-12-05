@@ -40,7 +40,7 @@ public ref struct MarkdownParser<TData>(
       var initialOffset = 0;
       if (options.ParseFrontMatter)
       {
-         initialOffset = FrontMatterUtils.ParseFrontMatter(ref _rawText, context);
+         initialOffset = FrontMatterUtils.ParseFrontMatter(ref _rawText, context, options);
       }
 
       var documentIndex = _arena.AddNode(NodeType.Document);

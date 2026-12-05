@@ -4,6 +4,9 @@
       <Title>Beskar.Markdown</Title>
       <Description>Simple, low-memory, extensible markdown parser and html renderer.</Description>
       <IsPackable>true</IsPackable>
+      <IsAotCompatible>true</IsAotCompatible>
+      <GenerateDocumentationFile>true</GenerateDocumentationFile>
+      <NoWarn>$(NoWarn);1591</NoWarn>
    </PropertyGroup>
 
    <ItemGroup>

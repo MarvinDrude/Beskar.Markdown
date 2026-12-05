@@ -6,10 +6,45 @@ public static class FrontMatterUtils
 {
    public static int ParseFrontMatter<TContext>(ref ReadOnlySpan<char> rawText, MarkdownContext<TContext> context)
    {
+      return ParseFrontMatter(
+         ref rawText,
+         context,
+         parseKeyValues: true,
+         preserveRawFrontMatter: true,
+         customHandler: null);
+   }
+
+   public static int ParseFrontMatter<TContext>(
+      ref ReadOnlySpan<char> rawText,
+      MarkdownContext<TContext> context,
+      ParserOptions options)
+   {
+      return ParseFrontMatter(
+         ref rawText,
+         context,
+         options.ParseFrontMatterKeyValues,
+         options.PreserveRawFrontMatter,
+         options.FrontMatterHandler);
+   }
+
+   private static int ParseFrontMatter<TContext>(
+      ref ReadOnlySpan<char> rawText,
+      MarkdownContext<TContext> context,
+      bool parseKeyValues,
+      bool preserveRawFrontMatter,
+      FrontMatterHandler? customHandler)
+   {
       var bomOffset = rawText.Length > 0 && rawText[0] == '\uFEFF' ? 1 : 0;
       var text = rawText[bomOffset..];
 
-      if (text.Length < 3 || !text.StartsWith("---"))
+      if (text.Length < 3)
+      {
+         return 0;
+      }
+
+      var isYaml = text.StartsWith("---");
+      var isToml = !isYaml && text.StartsWith("+++");
+      if (!isYaml && !isToml)
       {
          return 0;
       }
@@ -46,7 +81,12 @@ public static class FrontMatterUtils
             ? 0
             : (searchSpan[nextNewline] == '\r' && nextNewline + 1 < searchSpan.Length && searchSpan[nextNewline + 1] == '\n' ? 2 : 1);
 
-         if (line.TrimEnd(" \t") is "---")
+         var trimmedFence = line.TrimEnd(" \t");
+         var isClosing = isYaml
+            ? (trimmedFence is "---" or "...")
+            : (trimmedFence is "+++");
+
+         if (isClosing)
          {
             frontMatterContentEnd = tempOffset;
             currentOffset += tempOffset + lineLength + stepNewlineLen;
@@ -64,20 +104,33 @@ public static class FrontMatterUtils
       }
 
       var frontMatterSpan = remainingText[..frontMatterContentEnd];
-      foreach (var line in frontMatterSpan.EnumerateLines())
+
+      if (preserveRawFrontMatter)
       {
-         var trimmedLine = line.Trim();
-         if (trimmedLine.IsEmpty) continue;
+         context.RawFrontMatter = frontMatterSpan.ToString();
+      }
 
-         var colonIndex = trimmedLine.IndexOf(':');
-         if (colonIndex > 0)
+      if (customHandler is not null)
+      {
+         customHandler(frontMatterSpan, context.FrontMatter);
+      }
+      else if (parseKeyValues)
+      {
+         foreach (var line in frontMatterSpan.EnumerateLines())
          {
-            var keySpan = trimmedLine[..colonIndex].TrimEnd();
-            if (keySpan.IsEmpty) continue;
+            var trimmedLine = line.Trim();
+            if (trimmedLine.IsEmpty) continue;
 
-            var key = keySpan.ToString();
-            var value = trimmedLine[(colonIndex + 1)..].TrimStart().ToString();
-            context.FrontMatter[key] = value;
+            var colonIndex = trimmedLine.IndexOf(':');
+            if (colonIndex > 0)
+            {
+               var keySpan = trimmedLine[..colonIndex].TrimEnd();
+               if (keySpan.IsEmpty) continue;
+
+               var key = keySpan.ToString();
+               var value = trimmedLine[(colonIndex + 1)..].TrimStart().ToString();
+               context.FrontMatter[key] = value;
+            }
          }
       }
 
