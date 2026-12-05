@@ -1,85 +1,131 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Beskar.Markdown.Parsing.Models;
 
-[StructLayout(LayoutKind.Explicit, Size = 36)]
+[StructLayout(LayoutKind.Explicit, Size = 40)]
 public struct MarkdownNode
 {
-   // --- General fields
+   // --- Common Header (bytes 0..23)
    [FieldOffset(0)]
    public NodeType Type;
    [FieldOffset(4)]
    public TextSpan TextSpan;
-
-   // --- Tree Metadata
    [FieldOffset(12)]
    public int FirstChildIndex;
    [FieldOffset(16)]
    public int LastChildIndex;
    [FieldOffset(20)]
    public int NextSiblingIndex;
-   
-   // --- Union Metadata
-   [FieldOffset(24)] // NodeType.Header (1 - 6)
+
+   // --- Header payload (NodeType.Header)
+   [FieldOffset(24)]
    public int HeadingLevel;
-   [FieldOffset(24)] // NodeType.List ('-', '*', '1')
+
+   // --- List payload (NodeType.List)
+   [FieldOffset(24)]
    public char ListMarker;
-   [FieldOffset(26)] // NodeType.List
+   [FieldOffset(26)]
    public byte IsLoose;
-   [FieldOffset(24)] // NodeType.CodeBlock (start of lang string)
-   public int CodeLangSpanStart;
-   [FieldOffset(24)] // NodeType.ListItem
-   public int ListIndent;
-   [FieldOffset(24)] // NodeType.IndentedCodeFragment
-   public byte LeadingVirtualSpaces;
-   [FieldOffset(24)] // NodeType.Link / NodeType.Image
-   public int LinkUrlStart;
-   [FieldOffset(24)] // NodeType.AutoLink
-   public byte IsEmail;
-   [FieldOffset(24)] // NodeType.Paragraph
-   public byte IsInsideListItem;
-   [FieldOffset(25)] // NodeType.Paragraph
-   public byte ParagraphIsWrapped;
-   [FieldOffset(24)] // NodeType.HtmlBlock
-   public byte HtmlBlockType;
-   [FieldOffset(25)] // NodeType.HtmlBlock
-   public byte HtmlBlockIsClosed;
-   [FieldOffset(24)] // NodeType.TableCell
-   public byte TableCellAlignment; // 0: none, 1: left, 2: center, 3: right
-   [FieldOffset(25)] // NodeType.TableCell
-   public byte IsHeaderCell;
-   [FieldOffset(24)] // NodeType.InlineCode
-   public byte InlineCodeIsInsideTable;
-   [FieldOffset(24)] // NodeType.LinkReferenceDefinition
-   public int TitleSpanStart;
-   [FieldOffset(24)] // NodeType.Variable
-   public VariableFormat VariableFormat;
-   [FieldOffset(25)] // NodeType.Variable
-   public byte VariableIsBlock;
-   
-   // --- Second offset Metadata
-   [FieldOffset(28)] // NodeType.List 
+   [FieldOffset(27)]
+   public byte ListSawBlankLine;
+   [FieldOffset(28)]
    public int ListStartNumber;
-   [FieldOffset(28)] // NodeType.ListItem
+
+   // --- ListItem payload (NodeType.ListItem)
+   [FieldOffset(24)]
+   public int ListIndent;
+   [FieldOffset(28)]
    public byte TaskListStatus; // 0: none, 1: unchecked, 2: checked
-   [FieldOffset(28)] // NodeType.CodeBlock (length of lang string)
-   public ushort CodeLangSpanLength;
-   [FieldOffset(28)] // NodeType.Link / NodeType.Image
-   public int LinkUrlLength;
-   [FieldOffset(28)] // NodeType.LinkReferenceDefinition
-   public int TitleSpanLength;
-   
-   // --- Third offset Metadata
-   [FieldOffset(30)] // NodeType.CodeBlock
+   [FieldOffset(29)]
+   public byte ListItemSawBlankLine;
+
+   // --- CodeBlock payload (NodeType.CodeBlock)
+   [FieldOffset(24)]
+   public int CodeLangSpanStart;
+   [FieldOffset(28)]
+   public int CodeLangSpanLength;
+   [FieldOffset(32)]
    public char CodeBlockMarker;
-   [FieldOffset(32)] // NodeType.CodeBlock
+   [FieldOffset(34)]
    public ushort CodeBlockIndent;
-   [FieldOffset(32)] // NodeType.Image
-   public short LinkTitleOffset;
-   
-   // --- Fourth offset Metadata
-   [FieldOffset(34)] // NodeType.CodeBlock
+   [FieldOffset(36)]
    public ushort CodeBlockFenceCount;
-   [FieldOffset(34)] // NodeType.Image
-   public ushort LinkTitleLength;
+   [FieldOffset(38)]
+   public byte CodeBlockUsesFragments;
+
+   // --- IndentedCodeFragment / RawLineFragment payload
+   [FieldOffset(24)]
+   public byte LeadingVirtualSpaces;
+
+   // --- Link / Image payload (NodeType.Link, NodeType.Image)
+   [FieldOffset(24)]
+   public int LinkUrlStart;
+   [FieldOffset(28)]
+   public int LinkUrlLength;
+   [FieldOffset(32)]
+   public int LinkTitleStart; // -1 when no title
+   [FieldOffset(36)]
+   public int LinkTitleLength;
+
+   // --- LinkReferenceDefinition payload (NodeType.LinkReferenceDefinition)
+   [FieldOffset(24)]
+   public int TitleSpanStart;
+   [FieldOffset(28)]
+   public int TitleSpanLength;
+   [FieldOffset(32)]
+   public int DefinitionEndOffset;
+
+   // --- Autolink payload (NodeType.Autolink)
+   [FieldOffset(24)]
+   public byte IsEmail;
+
+   // --- Paragraph payload (NodeType.Paragraph)
+   [FieldOffset(24)]
+   public byte IsInsideListItem;
+   [FieldOffset(25)]
+   public byte ParagraphIsWrapped;
+
+   // --- HtmlBlock payload (NodeType.HtmlBlock)
+   [FieldOffset(24)]
+   public byte HtmlBlockType;
+   [FieldOffset(25)]
+   public byte HtmlBlockIsClosed;
+   [FieldOffset(26)]
+   public byte HtmlBlockUsesFragments;
+
+   // --- Table payload (NodeType.Table)
+   [FieldOffset(24)]
+   public int TableColumnCount;
+   [FieldOffset(32)]
+   public long TableAlignments;
+
+   // --- TableCell payload (NodeType.TableCell)
+   [FieldOffset(24)]
+   public byte TableCellAlignment; // 0: none, 1: left, 2: center, 3: right
+   [FieldOffset(25)]
+   public byte IsHeaderCell;
+
+   // --- InlineCode payload (NodeType.InlineCode)
+   [FieldOffset(24)]
+   public byte InlineCodeIsInsideTable;
+
+   // --- Variable payload (NodeType.Variable)
+   [FieldOffset(24)]
+   public VariableFormat VariableFormat;
+   [FieldOffset(25)]
+   public byte VariableIsBlock;
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   public static MarkdownNode Create(NodeType type, TextSpan textSpan = default)
+   {
+      return new MarkdownNode
+      {
+         Type = type,
+         TextSpan = textSpan,
+         FirstChildIndex = -1,
+         LastChildIndex = -1,
+         NextSiblingIndex = -1
+      };
+   }
 }

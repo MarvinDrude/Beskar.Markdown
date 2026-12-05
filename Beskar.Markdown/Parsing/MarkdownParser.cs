@@ -1,15 +1,13 @@
 using System.Runtime.InteropServices;
-using Beskar.Markdown.Extensions;
+using Beskar.Markdown.Parsing.Blocks;
+using Beskar.Markdown.Parsing.Interfaces;
 using Beskar.Markdown.Parsing.Models;
 using Beskar.Markdown.Parsing.Utils;
-using Beskar.Markdown.Utils;
-using Beskar.Memory.Buffers;
-using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Parsing;
 
 /// <summary>
-/// Main parser struct to run the raw text to AST conversion.
+/// Main parser struct to run raw Markdown text to flat-arena AST conversion.
 /// </summary>
 [StructLayout(LayoutKind.Auto)]
 public ref struct MarkdownParser<TData>(
@@ -17,11 +15,11 @@ public ref struct MarkdownParser<TData>(
    Span<MarkdownNode> initialNodeBuffer)
    : IDisposable
 {
-   public ReadOnlySpan<MarkdownNode> WrittenNodes => _writer.WrittenSpan;
+   public readonly ReadOnlySpan<MarkdownNode> WrittenNodes => _arena.Nodes;
 
    private readonly ReadOnlySpan<char> _sourceText = rawText;
    private ReadOnlySpan<char> _rawText = rawText;
-   private BufferWriter<MarkdownNode> _writer = new(initialNodeBuffer);
+   private MarkdownNodeArena _arena = new(initialNodeBuffer);
 
    /// <summary>
    /// Main parse logic to construct the AST of the Markdown document.
@@ -33,26 +31,22 @@ public ref struct MarkdownParser<TData>(
          Data = data
       };
 
+      ParseInto(context, options);
+      return context;
+   }
+
+   internal void ParseInto(MarkdownContext<TData> context, ParserOptions options)
+   {
       var initialOffset = 0;
-      
       if (options.ParseFrontMatter)
       {
          initialOffset = FrontMatterUtils.ParseFrontMatter(ref _rawText, context);
       }
 
-      var documentIndex = _writer.WrittenSpan.Length;
-      _writer.Add(new MarkdownNode()
-      {
-         Type = NodeType.Document,
-         FirstChildIndex = -1,
-         LastChildIndex = -1,
-         NextSiblingIndex = -1
-      });
+      var documentIndex = _arena.AddNode(NodeType.Document);
 
-      // Secured to be a max length of 32 by setter
-      Span<int> openBlocks = stackalloc int[options.MaxBlockDepth];
-      openBlocks[0] = documentIndex;
-      var openBlockCount = 1;
+      var openBlocks = new OpenBlockStack(options.MaxBlockDepth);
+      openBlocks.Push(documentIndex);
 
       var iterator = new LineIterator(_rawText, initialOffset, _sourceText);
       var lastLineWasBlank = false;
@@ -60,571 +54,426 @@ public ref struct MarkdownParser<TData>(
       while (iterator.TryMoveNext(context, out var state))
       {
          var currentLineIsBlank = state.IsBlank;
-         var matchedLevels = 1; // ignore the document node
+         var originalCount = openBlocks.Count;
 
-         // Phase one: continue open blocks if possible
-         for (var i = 1; i < openBlockCount; i++)
+         var matchedLevels = ContinueOpenBlocks(ref openBlocks, ref state, ref _arena, options);
+
+         // If an IndentedCodeBlock just closed and its trailing line was blank,
+         // propagate that blank line to any enclosing open List/ListItem.
+         PropagateIndentedCodeTrailingBlank(in openBlocks, matchedLevels, originalCount, ref _arena, _sourceText);
+
+         openBlocks.Truncate(matchedLevels);
+
+         var matchedNew = MatchNewBlocks(
+            ref openBlocks,
+            ref state,
+            ref _arena,
+            _sourceText,
+            options,
+            matchedLevels,
+            originalCount,
+            ref lastLineWasBlank);
+
+         // Lazy paragraph continuation: if nothing new matched on a non-blank line
+         // and the previous deepest open block was a Paragraph, resume it.
+         if (!matchedNew && !state.IsBlank && openBlocks.Count < originalCount)
          {
-            var nodeIdx = openBlocks[i];
-            ref var node = ref _writer.GetReference(nodeIdx);
-
-            // check for interrupts
-            if (node.Type is NodeType.Paragraph)
+            var prevTopIdx = openBlocks[originalCount - 1];
+            if (_arena.GetReadOnlyRef(prevTopIdx).Type == NodeType.Paragraph)
             {
-               if (!state.IsBlank) matchedLevels++;
-               break;
+               openBlocks.Truncate(originalCount);
             }
-
-            var parser = options.GetParserForType((int)node.Type);
-            if (parser == null || !parser.CanContinue(ref node, ref state, ref _writer))
-            {
-               break;
-            }
-
-            matchedLevels++;
          }
 
-         var originalOpenBlockCount = openBlockCount;
-         openBlockCount = matchedLevels;
-         var matchedNew = false;
-
-         // Phase two: try to match new blocks
-         while (openBlockCount < options.MaxBlockDepth)
+         if (state.IsBlank)
          {
-            var currentParentIndex = openBlocks[openBlockCount - 1];
-            var foundNewNodeIndex = -1;
+            HandleBlankRemainder(ref openBlocks, ref _arena, matchedNew, state.WasConsumed);
+         }
+         else
+         {
+            HandleParagraphLine(ref openBlocks, ref state, ref _arena, options, lastLineWasBlank);
+         }
 
-            // Check if we are currently inside a paragraph that might be interrupted
-            var isParagraphOpen = _writer.WrittenSpan[currentParentIndex].Type is NodeType.Paragraph;
-            var isLazyParagraph = !isParagraphOpen && openBlockCount == matchedLevels &&
-                matchedLevels < originalOpenBlockCount &&
-                _writer.WrittenSpan[openBlocks[originalOpenBlockCount - 1]].Type ==
-                NodeType.Paragraph;
+         lastLineWasBlank = currentLineIsBlank;
+      }
 
-            var testParentIndex = isParagraphOpen ? openBlocks[openBlockCount - 2] : currentParentIndex;
+      ApplyLooseListParagraphs();
 
-            if (_writer.WrittenSpan[testParentIndex].Type is NodeType.List)
+      // Phase 2: Parse inlines across all leaf text containers
+      InlineParser<TData>.ParseAll(_sourceText, ref _arena, context, options);
+   }
+
+   private static int ContinueOpenBlocks(
+      scoped ref OpenBlockStack openBlocks,
+      ref LineState<TData> state,
+      ref MarkdownNodeArena arena,
+      ParserOptions options)
+   {
+      var matchedLevels = 1; // Document always continues
+
+      for (var i = 1; i < openBlocks.Count; i++)
+      {
+         var nodeIdx = openBlocks[i];
+         var nodeType = arena.GetReadOnlyRef(nodeIdx).Type;
+
+         if (nodeType == NodeType.Paragraph)
+         {
+            if (!state.IsBlank)
             {
-               var listItemParser = options.GetParserForType((int)NodeType.ListItem);
+               matchedLevels++;
+            }
+            break;
+         }
 
-               if (listItemParser == null
-                   || !ShouldTryBlockParser((int)NodeType.ListItem, ref state))
+         var parser = options.GetParserForType((int)nodeType);
+         if (parser is null || !parser.CanContinue(nodeIdx, ref state, ref arena))
+         {
+            break;
+         }
+
+         matchedLevels++;
+      }
+
+      return matchedLevels;
+   }
+
+   private static bool MatchNewBlocks(
+      scoped ref OpenBlockStack openBlocks,
+      ref LineState<TData> state,
+      ref MarkdownNodeArena arena,
+      ReadOnlySpan<char> sourceText,
+      ParserOptions options,
+      int matchedLevels,
+      int originalCount,
+      ref bool lastLineWasBlank)
+   {
+      var matchedNew = false;
+
+      while (openBlocks.Count < openBlocks.Capacity)
+      {
+         var currentParentIndex = openBlocks.Top;
+         var currentParentType = arena.GetReadOnlyRef(currentParentIndex).Type;
+
+         var isParagraphOpen = currentParentType == NodeType.Paragraph;
+         var isLazyParagraph = !isParagraphOpen
+            && openBlocks.Count == matchedLevels
+            && matchedLevels < originalCount
+            && arena.GetReadOnlyRef(openBlocks[originalCount - 1]).Type == NodeType.Paragraph;
+
+         var testParentIndex = isParagraphOpen ? openBlocks[openBlocks.Count - 2] : currentParentIndex;
+         var foundNewNodeIndex = -1;
+         IBlockParser? matchedParser = null;
+
+         // When sitting directly on an open List, try matching a sibling ListItem first
+         if (arena.GetReadOnlyRef(testParentIndex).Type == NodeType.List)
+         {
+            var listStep = TryMatchListItem(
+               ref openBlocks,
+               ref state,
+               ref arena,
+               options,
+               testParentIndex,
+               isLazyParagraph,
+               out foundNewNodeIndex,
+               out matchedParser);
+
+            if (listStep == ListMatchOutcome.Break)
+            {
+               break;
+            }
+
+            if (listStep == ListMatchOutcome.PopAndContinue)
+            {
+               continue;
+            }
+         }
+
+         // Setext headings and GFM table delimiter rows can convert an open paragraph
+         if (isParagraphOpen && foundNewNodeIndex == -1)
+         {
+            if (HeaderParser.TryConvertParagraphToSetextHeading(ref state, currentParentIndex, ref arena, sourceText))
+            {
+               openBlocks.Pop();
+               openBlocks.ClearBlankLineFlags(ref arena);
+               return true;
+            }
+
+            if (TableParser.TryConvertParagraphToTable(
+                   ref state, currentParentIndex, testParentIndex, ref arena, sourceText, out var tableIndex))
+            {
+               openBlocks.ReplaceTop(tableIndex);
+               openBlocks.ClearBlankLineFlags(ref arena);
+               return true;
+            }
+         }
+
+         // Try candidate block parsers from the fast dispatch table
+         if (foundNewNodeIndex == -1 && !state.IsBlank)
+         {
+            var isInterruptingParagraph = isParagraphOpen || isLazyParagraph;
+            var matchContext = new BlockMatchContext(testParentIndex, isInterruptingParagraph, isLazyParagraph);
+            var candidates = options.GetBlockCandidates(state.FirstChar, state.LeadingSpaces);
+
+            for (var i = 0; i < candidates.Length; i++)
+            {
+               var parser = candidates[i];
+               if (isInterruptingParagraph && !parser.CanInterruptParagraph)
                {
-                  if (state.IsBlank || isLazyParagraph)
-                  {
-                     break;
-                  }
-
-                  openBlockCount--;
-                  if (openBlockCount <= 0)
-                  {
-                     openBlockCount = 1;
-                     break;
-                  }
-
                   continue;
                }
 
                var tempState = state;
-               foundNewNodeIndex = listItemParser.TryMatch(ref tempState, testParentIndex, ref _writer);
+               foundNewNodeIndex = parser.TryMatch(ref tempState, in matchContext, ref arena);
 
-               if (foundNewNodeIndex == -1)
+               if (foundNewNodeIndex != -1)
                {
-                  if (isLazyParagraph
-                      && (state.LeadingSpaces >= 4
-                          || !IsPossibleListMarkerStart(state.FirstChar)))
-                  {
-                     break;
-                  }
-
-                  openBlockCount--;
-                  if (openBlockCount <= 0)
-                  {
-                     openBlockCount = 1;
-                     break;
-                  }
-
-                  continue;
-               }
-
-               state = tempState;
-            }
-
-            if (isParagraphOpen)
-            {
-               if (TryMatchSetextUnderline(ref state, currentParentIndex))
-               {
-                  openBlockCount--; // close the converted heading
-                  matchedNew = true;
-                  break;
-               }
-
-               if (TryMatchTableDelimiter(ref state, currentParentIndex, testParentIndex, ref _writer,
-                      out var tableIndex))
-               {
-                  openBlocks[openBlockCount - 1] = tableIndex;
-                  matchedNew = true;
+                  state = tempState;
+                  matchedParser = parser;
                   break;
                }
             }
-
-            if (foundNewNodeIndex == -1)
-            {
-               for (var index = 0; index < options.BlockParsers.Length; index++)
-               {
-                  var parser = options.BlockParsers[index];
-
-                  if (parser.SupportedTypeValue == (int)NodeType.Paragraph)
-                  {
-                     continue;
-                  }
-
-                  if ((isParagraphOpen || isLazyParagraph) &&
-                      parser.SupportedTypeValue is (int)NodeType.LinkReferenceDefinition
-                         or (int)NodeType.IndentedCodeBlock)
-                  {
-                     continue;
-                  }
-
-                  if (!ShouldTryBlockParser(parser.SupportedTypeValue, ref state))
-                  {
-                     continue;
-                  }
-
-                  var tempState = state;
-                  foundNewNodeIndex = parser.TryMatch(ref tempState, testParentIndex, ref _writer);
-
-                  if (foundNewNodeIndex != -1)
-                  {
-                     state = tempState; // commit state change
-                     break;
-                  }
-               }
-            }
-
-            if (foundNewNodeIndex != -1)
-            {
-               matchedNew = true;
-
-               if (lastLineWasBlank)
-               {
-                  ref var parentForWrap = ref _writer.GetReference(currentParentIndex);
-                  if (parentForWrap.Type == NodeType.ListItem && parentForWrap.FirstChildIndex != -1)
-                  {
-                     var childIdx = parentForWrap.FirstChildIndex;
-                     while (childIdx != -1)
-                     {
-                        ref var child = ref _writer.GetReference(childIdx);
-                        if (child.Type == NodeType.Paragraph)
-                           child.ParagraphIsWrapped = 1;
-                        childIdx = child.NextSiblingIndex;
-                     }
-                  }
-               }
-
-               lastLineWasBlank = false;
-
-               if (isParagraphOpen)
-               {
-                  openBlockCount--;
-                  currentParentIndex = testParentIndex;
-               }
-
-               LinkNodes(currentParentIndex, foundNewNodeIndex);
-
-               var newType = (int)_writer.WrittenSpan[foundNewNodeIndex].Type;
-               if (options.IsParserType(newType))
-               {
-                  openBlocks[openBlockCount++] = foundNewNodeIndex;
-                  continue;
-               }
-
-               // Its a leaf (Heading, Code), no more nesting possible
-            }
-
-            break; // no more block parsers matched
          }
 
-         if (!matchedNew && !state.IsBlank && openBlockCount < originalOpenBlockCount)
+         if (foundNewNodeIndex == -1)
          {
-            var lastIdx = openBlocks[originalOpenBlockCount - 1];
-            if (_writer.WrittenSpan[lastIdx].Type is NodeType.Paragraph)
-            {
-               openBlockCount = originalOpenBlockCount;
-            }
+            break;
          }
 
-         var isBlankLine = currentLineIsBlank;
-         if (!matchedNew || !state.IsBlank)
+         matchedNew = true;
+
+         if (isParagraphOpen)
          {
-            var currentParentIndex = openBlocks[openBlockCount - 1];
-            ref var parentNode = ref _writer.GetReference(currentParentIndex);
-
-            if (state.IsBlank && parentNode.Type is NodeType.Paragraph)
-            {
-               // close paragraph on a blank line
-               openBlockCount--;
-            }
-            else
-            {
-               if (parentNode.Type is NodeType.Paragraph)
-               {
-                  // Continuation: Extend the TextSpan of the existing paragraph
-                  var textIndex = _writer.WrittenSpan.Length;
-                  var trailingSpaces = SpanUtils.CountTrailingSpaces(state.RawLine);
-
-                  if (trailingSpaces > 0 && SpanUtils.IsHardBreak(state.RawLine))
-                  {
-                     // preserve the spaces for the inline parser to handle the hard break
-                     trailingSpaces = 0;
-                  }
-
-                  _writer.Add(new MarkdownNode()
-                  {
-                     Type = NodeType.Text,
-                     TextSpan = new TextSpan(state.GlobalOffset + state.FirstNonSpaceIndex,
-                        state.RawLine.Length - state.FirstNonSpaceIndex - trailingSpaces),
-                     FirstChildIndex = -1,
-                     LastChildIndex = -1,
-                     NextSiblingIndex = -1
-                  });
-
-                  LinkNodes(currentParentIndex, textIndex);
-                  state.ConsumeRest();
-               }
-               else
-               {
-                  // Start a new paragraph
-                  var pParser = options.GetParserForType((int)NodeType.Paragraph);
-                  if (pParser != null)
-                  {
-                     var pIndex = pParser.TryMatch(ref state, currentParentIndex, ref _writer);
-                     if (pIndex != -1)
-                     {
-                        ref var pNode = ref _writer.GetReference(pIndex);
-                        ref var parentNodeRef = ref _writer.GetReference(currentParentIndex);
-
-                        var isFirstChild = parentNodeRef.FirstChildIndex == -1;
-                        var previousSiblingType = isFirstChild
-                           ? NodeType.Document
-                           : _writer.WrittenSpan[parentNodeRef.LastChildIndex].Type;
-                        var isLooseListItem = !isFirstChild && lastLineWasBlank;
-
-                        if (parentNodeRef.Type != NodeType.ListItem
-                            || (isFirstChild && lastLineWasBlank)
-                            || (!isFirstChild && previousSiblingType is not (NodeType.Paragraph or NodeType.Header))
-                            || isLooseListItem)
-                        {
-                           pNode.ParagraphIsWrapped = 1;
-                        }
-
-                        if (isLooseListItem)
-                        {
-                           var childIdx = parentNodeRef.FirstChildIndex;
-                           while (childIdx != -1)
-                           {
-                              ref var child = ref _writer.GetReference(childIdx);
-                              if (child.Type == NodeType.Paragraph)
-                                 child.ParagraphIsWrapped = 1;
-                              childIdx = child.NextSiblingIndex;
-                           }
-                        }
-
-                        LinkNodes(currentParentIndex, pIndex);
-                        if (openBlockCount < options.MaxBlockDepth)
-                        {
-                           openBlocks[openBlockCount++] = pIndex;
-                        }
-                     }
-                  }
-               }
-            }
+            openBlocks.Pop();
+            currentParentIndex = testParentIndex;
          }
 
-         lastLineWasBlank = isBlankLine;
+         openBlocks.MarkParentListLooseIfBlankSeen(openBlocks.Count - 1, ref arena);
+         openBlocks.ClearBlankLineFlags(ref arena);
+         lastLineWasBlank = false;
+
+         arena.AppendChild(currentParentIndex, foundNewNodeIndex);
+
+         if (matchedParser is null || matchedParser.CanRemainOpen)
+         {
+            openBlocks.Push(foundNewNodeIndex);
+            continue;
+         }
+
+         break;
       }
 
-      MarkListsLooseFromBlankLinesBetweenItems();
-      ApplyLooseListParagraphs();
-
-      // process inlines
-      var inlineParser = new InlineParser<TData>(_sourceText);
-      inlineParser.Parse(ref _writer, context, options);
-
-      return context;
+      return matchedNew;
    }
 
-   private void LinkNodes(int parentIndex, int childIndex)
+   private enum ListMatchOutcome
    {
-      ref var parent = ref _writer.GetReference(parentIndex);
+      MatchedOrProceed,
+      PopAndContinue,
+      Break
+   }
 
-      if (parent.FirstChildIndex == -1)
+   private static ListMatchOutcome TryMatchListItem(
+      scoped ref OpenBlockStack openBlocks,
+      ref LineState<TData> state,
+      ref MarkdownNodeArena arena,
+      ParserOptions options,
+      int listParentIndex,
+      bool isLazyParagraph,
+      out int foundNewNodeIndex,
+      out IBlockParser? matchedParser)
+   {
+      foundNewNodeIndex = -1;
+      matchedParser = null;
+
+      var listItemParser = options.GetParserForType((int)NodeType.ListItem);
+      if (listItemParser is null || state.IsBlank || !IsPossibleListMarkerStart(state.FirstChar))
       {
-         parent.FirstChildIndex = childIndex;
-         parent.LastChildIndex = childIndex;
+         if (state.IsBlank || isLazyParagraph)
+         {
+            return ListMatchOutcome.Break;
+         }
+
+         openBlocks.Pop();
+         return ListMatchOutcome.PopAndContinue;
+      }
+
+      var matchContext = new BlockMatchContext(listParentIndex, isInterruptingParagraph: false, isLazyParagraph);
+      var tempState = state;
+      foundNewNodeIndex = listItemParser.TryMatch(ref tempState, in matchContext, ref arena);
+
+      if (foundNewNodeIndex == -1)
+      {
+         if (isLazyParagraph && (state.LeadingSpaces >= 4 || !IsPossibleListMarkerStart(state.FirstChar)))
+         {
+            return ListMatchOutcome.Break;
+         }
+
+         openBlocks.Pop();
+         return ListMatchOutcome.PopAndContinue;
+      }
+
+      state = tempState;
+      matchedParser = listItemParser;
+      return ListMatchOutcome.MatchedOrProceed;
+   }
+
+   private static void HandleBlankRemainder(
+      scoped ref OpenBlockStack openBlocks,
+      ref MarkdownNodeArena arena,
+      bool matchedNew,
+      bool lineWasConsumed)
+   {
+      var topType = arena.GetReadOnlyRef(openBlocks.Top).Type;
+
+      if (topType == NodeType.Paragraph)
+      {
+         openBlocks.Pop();
+      }
+
+      if (!matchedNew && !lineWasConsumed)
+      {
+         openBlocks.MarkBlankLineOnOpenLists(ref arena);
+      }
+   }
+
+   private static void HandleParagraphLine(
+      scoped ref OpenBlockStack openBlocks,
+      ref LineState<TData> state,
+      ref MarkdownNodeArena arena,
+      ParserOptions options,
+      bool lastLineWasBlank)
+   {
+      var currentParentIndex = openBlocks.Top;
+      var parentType = arena.GetReadOnlyRef(currentParentIndex).Type;
+
+      if (parentType == NodeType.Paragraph)
+      {
+         ParagraphParser.AppendParagraphLine(ref state, currentParentIndex, ref arena);
+         state.ConsumeRest();
+         openBlocks.ClearBlankLineFlags(ref arena);
          return;
       }
 
-      ref var lastChild = ref _writer.GetReference(parent.LastChildIndex);
-      lastChild.NextSiblingIndex = childIndex;
-      parent.LastChildIndex = childIndex;
+      var pParser = options.GetParserForType((int)NodeType.Paragraph);
+      if (pParser is null)
+      {
+         return;
+      }
+
+      var matchContext = new BlockMatchContext(currentParentIndex, isInterruptingParagraph: false, isLazyContinuation: false);
+      var pIndex = pParser.TryMatch(ref state, in matchContext, ref arena);
+      if (pIndex == -1)
+      {
+         return;
+      }
+
+      openBlocks.MarkParentListLooseIfBlankSeen(openBlocks.Count - 1, ref arena);
+
+      ref readonly var parentRef = ref arena.GetReadOnlyRef(currentParentIndex);
+      var isFirstChild = parentRef.FirstChildIndex == -1;
+      var previousSiblingType = isFirstChild
+         ? NodeType.Document
+         : arena.GetReadOnlyRef(parentRef.LastChildIndex).Type;
+      var isLooseListItem = !isFirstChild && parentRef.Type == NodeType.ListItem
+         && (lastLineWasBlank || parentRef.ListItemSawBlankLine == 1);
+
+      if (parentRef.Type != NodeType.ListItem
+          || (isFirstChild && lastLineWasBlank)
+          || (!isFirstChild && previousSiblingType is not (NodeType.Paragraph or NodeType.Header))
+          || isLooseListItem)
+      {
+         arena.GetRef(pIndex).ParagraphIsWrapped = 1;
+      }
+
+      if (isLooseListItem)
+      {
+         WrapExistingParagraphsInListItem(ref arena, currentParentIndex);
+      }
+
+      openBlocks.ClearBlankLineFlags(ref arena);
+      arena.AppendChild(currentParentIndex, pIndex);
+
+      if (openBlocks.Count < openBlocks.Capacity)
+      {
+         openBlocks.Push(pIndex);
+      }
+   }
+
+   private static void PropagateIndentedCodeTrailingBlank(
+      scoped in OpenBlockStack openBlocks,
+      int matchedLevels,
+      int originalCount,
+      ref MarkdownNodeArena arena,
+      ReadOnlySpan<char> sourceText)
+   {
+      if (matchedLevels >= originalCount)
+      {
+         return;
+      }
+
+      var closedIdx = openBlocks[originalCount - 1];
+      ref readonly var closedNode = ref arena.GetReadOnlyRef(closedIdx);
+      if (closedNode.Type != NodeType.IndentedCodeBlock || closedNode.LastChildIndex == -1)
+      {
+         return;
+      }
+
+      ref readonly var lastFrag = ref arena.GetReadOnlyRef(closedNode.LastChildIndex);
+      if (lastFrag.Type == NodeType.IndentedCodeFragment
+          && lastFrag.LeadingVirtualSpaces == 0
+          && CharClassifier.IsBlankSpan(sourceText.Slice(lastFrag.TextSpan.Start, lastFrag.TextSpan.Length)))
+      {
+         for (var i = 1; i < matchedLevels; i++)
+         {
+            ref var ancestor = ref arena.GetRef(openBlocks[i]);
+            if (ancestor.Type == NodeType.List)
+            {
+               ancestor.ListSawBlankLine = 1;
+            }
+            else if (ancestor.Type == NodeType.ListItem)
+            {
+               ancestor.ListItemSawBlankLine = 1;
+            }
+         }
+      }
+   }
+
+   private static void WrapExistingParagraphsInListItem(ref MarkdownNodeArena arena, int listItemIndex)
+   {
+      var childIdx = arena.GetReadOnlyRef(listItemIndex).FirstChildIndex;
+      while (childIdx != -1)
+      {
+         ref var child = ref arena.GetRef(childIdx);
+         if (child.Type == NodeType.Paragraph)
+         {
+            child.ParagraphIsWrapped = 1;
+         }
+         childIdx = child.NextSiblingIndex;
+      }
    }
 
    private void ApplyLooseListParagraphs()
    {
-      var nodes = _writer.WrittenSpan;
-      for (var i = 0; i < nodes.Length; i++)
+      var count = _arena.Count;
+      for (var i = 0; i < count; i++)
       {
-         if (nodes[i] is not { Type: NodeType.List, IsLoose: 1 })
+         ref readonly var listNode = ref _arena.GetReadOnlyRef(i);
+         if (listNode is not { Type: NodeType.List, IsLoose: 1 })
          {
             continue;
          }
 
-         var itemIndex = nodes[i].FirstChildIndex;
+         var itemIndex = listNode.FirstChildIndex;
          while (itemIndex != -1)
          {
-            var item = nodes[itemIndex];
+            ref readonly var item = ref _arena.GetReadOnlyRef(itemIndex);
             if (item.Type == NodeType.ListItem)
             {
-               var childIndex = item.FirstChildIndex;
-               while (childIndex != -1)
-               {
-                  ref var child = ref _writer.GetReference(childIndex);
-                  if (child.Type == NodeType.Paragraph)
-                  {
-                     child.ParagraphIsWrapped = 1;
-                  }
-
-                  childIndex = child.NextSiblingIndex;
-               }
+               WrapExistingParagraphsInListItem(ref _arena, itemIndex);
             }
-
             itemIndex = item.NextSiblingIndex;
          }
       }
-   }
-
-   private void MarkListsLooseFromBlankLinesBetweenItems()
-   {
-      var nodes = _writer.WrittenSpan;
-      for (var i = 0; i < nodes.Length; i++)
-      {
-         if (nodes[i].Type != NodeType.List)
-         {
-            continue;
-         }
-
-         var itemIndex = nodes[i].FirstChildIndex;
-         while (itemIndex != -1)
-         {
-            var item = nodes[itemIndex];
-            if (ContainsBlankLineBetweenBlockChildren(item))
-            {
-               _writer.GetReference(i).IsLoose = 1;
-               break;
-            }
-
-            var nextItemIndex = item.NextSiblingIndex;
-            if (nextItemIndex != -1)
-            {
-               var itemEnd = GetNodeEnd(itemIndex);
-               var nextItemStart = nodes[nextItemIndex].TextSpan.Start;
-               if (itemEnd >= 0
-                   && nextItemStart > itemEnd
-                   && ContainsBlankLine(_sourceText[itemEnd..nextItemStart]))
-               {
-                  _writer.GetReference(i).IsLoose = 1;
-                  break;
-               }
-            }
-
-            itemIndex = nextItemIndex;
-         }
-      }
-   }
-
-   private bool ContainsBlankLineBetweenBlockChildren(MarkdownNode item)
-   {
-      var childIndex = item.FirstChildIndex;
-      while (childIndex != -1)
-      {
-         var child = _writer.WrittenSpan[childIndex];
-         var nextChildIndex = child.NextSiblingIndex;
-         if (nextChildIndex != -1)
-         {
-            var childEnd = GetNodeEnd(childIndex);
-            var nextChildStart = GetNodeStart(nextChildIndex);
-            var nextChild = _writer.WrittenSpan[nextChildIndex];
-
-            if (childEnd >= 0
-                && nextChildStart > childEnd
-                && ContainsBlankLine(
-                   _sourceText[childEnd..nextChildStart],
-                   child.Type == NodeType.Paragraph && nextChild.Type == NodeType.Paragraph))
-            {
-               return true;
-            }
-         }
-
-         childIndex = nextChildIndex;
-      }
-
-      return false;
-   }
-
-   private int GetNodeEnd(int nodeIndex)
-   {
-      var node = _writer.WrittenSpan[nodeIndex];
-      var end = node.TextSpan.Start >= 0
-         ? node.TextSpan.Start + node.TextSpan.Length
-         : -1;
-
-      var childIndex = node.FirstChildIndex;
-      while (childIndex != -1)
-      {
-         var childEnd = GetNodeEnd(childIndex);
-         if (childEnd > end)
-         {
-            end = childEnd;
-         }
-
-         childIndex = _writer.WrittenSpan[childIndex].NextSiblingIndex;
-      }
-
-      return end;
-   }
-
-   private int GetNodeStart(int nodeIndex)
-   {
-      var node = _writer.WrittenSpan[nodeIndex];
-      var start = node.TextSpan is { Start: >= 0, Length: > 0 }
-         ? node.TextSpan.Start
-         : -1;
-
-      var childIndex = node.FirstChildIndex;
-      while (childIndex != -1)
-      {
-         var childStart = GetNodeStart(childIndex);
-         if (childStart >= 0 && (start < 0 || childStart < start))
-         {
-            start = childStart;
-         }
-
-         childIndex = _writer.WrittenSpan[childIndex].NextSiblingIndex;
-      }
-
-      return start;
-   }
-
-   private static bool ContainsBlankLine(ReadOnlySpan<char> text, bool allowBlockQuoteMarkers = false)
-   {
-      var lineHasContent = true;
-      for (var i = 0; i < text.Length; i++)
-      {
-         var c = text[i];
-         if (c is '\r' or '\n')
-         {
-            if (!lineHasContent)
-            {
-               return true;
-            }
-
-            lineHasContent = false;
-            if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
-            {
-               i++;
-            }
-         }
-         else if (c is not (' ' or '\t')
-                  && (!allowBlockQuoteMarkers || c != '>'))
-         {
-            lineHasContent = true;
-         }
-      }
-
-      return false;
-   }
-
-   private bool TryMatchSetextUnderline(ref LineState<TData> state, int paragraphIndex)
-   {
-      if (state.IsBlank || state.LeadingSpaces >= 4) return false;
-
-      var marker = state.FirstChar;
-      if (marker != '=' && marker != '-') return false;
-
-      var line = state.RawLine;
-      var i = state.FirstNonSpaceIndex;
-
-      while (i < line.Length && line[i] == marker)
-      {
-         i++;
-      }
-
-      while (i < line.Length && (line[i] == ' ' || line[i] == '\t'))
-      {
-         i++;
-      }
-
-      if (i < line.Length) return false;
-
-      ref var para = ref _writer.GetReference(paragraphIndex);
-
-      if (para.LastChildIndex != -1)
-      {
-         ref var lastChild = ref _writer.GetReference(para.LastChildIndex);
-         if (lastChild.Type == NodeType.Text)
-         {
-            var span = lastChild.TextSpan;
-            var content = _sourceText.Slice(span.Start, span.Length);
-            var trimCount = 0;
-
-            // Look back from the end of the span for whitespace
-            while (trimCount < content.Length
-                   && char.IsWhiteSpace(content[content.Length - 1 - trimCount]))
-            {
-               trimCount++;
-            }
-
-            if (trimCount > 0)
-            {
-               lastChild.TextSpan = span with { Length = span.Length - trimCount };
-            }
-         }
-      }
-
-      para.Type = NodeType.Header;
-      para.HeadingLevel = marker == '=' ? 1 : 2;
-
-      state.ConsumeRest();
-      return true;
-   }
-
-   private static bool ShouldTryBlockParser(int parserType, ref LineState<TData> state)
-   {
-      if (parserType is > ParserConstants.MaxInbuiltParseValue or < 0)
-      {
-         return true;
-      }
-
-      if (state.IsBlank)
-      {
-         return false;
-      }
-
-      var firstChar = state.FirstChar;
-      return (NodeType)parserType switch
-      {
-         NodeType.CodeBlock => state.LeadingSpaces < 4 && firstChar is '`' or '~',
-         NodeType.IndentedCodeBlock => state.LeadingSpaces >= 4,
-         NodeType.Header => state.LeadingSpaces < 4 && firstChar == '#',
-         NodeType.ThematicBreak => state.LeadingSpaces < 4 && firstChar is '*' or '-' or '_',
-         NodeType.List => state.LeadingSpaces < 4 && IsPossibleListMarkerStart(firstChar),
-         NodeType.ListItem => IsPossibleListMarkerStart(firstChar),
-         NodeType.BlockQuote => firstChar == '>',
-         NodeType.HtmlBlock => state.LeadingSpaces < 4 && firstChar == '<',
-         NodeType.Variable => state.LeadingSpaces < 4 && firstChar == '{',
-         _ => true
-      };
    }
 
    private static bool IsPossibleListMarkerStart(char c)
@@ -632,100 +481,8 @@ public ref struct MarkdownParser<TData>(
       return c is '-' or '*' or '+' || char.IsAsciiDigit(c);
    }
 
-   private bool TryMatchTableDelimiter(ref LineState<TData> state, int paragraphIndex, int parentIndex,
-      ref BufferWriter<MarkdownNode> writer, out int tableIndex)
-   {
-      tableIndex = -1;
-      if (state.IsBlank || state.LeadingSpaces >= 4) return false;
-
-      if (!TableUtils.IsDelimiterRow(state.RawLine[state.FirstNonSpaceIndex..], out var columnCount)) return false;
-
-      ref var para = ref writer.GetReference(paragraphIndex);
-      if (para.LastChildIndex == -1) return false;
-
-      ref var lastChild = ref writer.GetReference(para.LastChildIndex);
-      if (lastChild.Type != NodeType.Text) return false;
-
-      var headerLine = _sourceText.Slice(lastChild.TextSpan.Start, lastChild.TextSpan.Length);
-      var headerColumnCount = TableUtils.CountHeaderColumns(headerLine);
-
-      if (headerColumnCount != columnCount) return false;
-
-      var alignments = TableUtils.ParseAlignments(state.RawLine[state.FirstNonSpaceIndex..]);
-
-      var prevChildIndex = -1;
-      var currentChild = para.FirstChildIndex;
-
-      while (currentChild != -1 && currentChild != para.LastChildIndex)
-      {
-         prevChildIndex = currentChild;
-         currentChild = writer.WrittenSpan[currentChild].NextSiblingIndex;
-      }
-
-      if (prevChildIndex != -1)
-      {
-         writer.GetReference(prevChildIndex).NextSiblingIndex = -1;
-         para.LastChildIndex = prevChildIndex;
-
-         tableIndex = writer.WrittenSpan.Length;
-         writer.Add(new MarkdownNode
-         {
-            Type = NodeType.Table,
-            FirstChildIndex = -1,
-            LastChildIndex = -1,
-            NextSiblingIndex = -1
-         });
-
-         LinkNodes(parentIndex, tableIndex);
-      }
-      else
-      {
-         para.Type = NodeType.Table;
-         para.FirstChildIndex = -1;
-         para.LastChildIndex = -1;
-
-         tableIndex = paragraphIndex;
-      }
-
-      var headerNodeIndex = writer.WrittenSpan.Length;
-      writer.Add(new MarkdownNode
-      {
-         Type = NodeType.TableHeader,
-         FirstChildIndex = -1,
-         LastChildIndex = -1,
-         NextSiblingIndex = -1
-      });
-      LinkNodes(tableIndex, headerNodeIndex);
-
-      var headerRowIndex = writer.WrittenSpan.Length;
-      writer.Add(new MarkdownNode
-      {
-         Type = NodeType.TableRow,
-         FirstChildIndex = -1,
-         LastChildIndex = -1,
-         NextSiblingIndex = -1
-      });
-      LinkNodes(headerNodeIndex, headerRowIndex);
-
-      TableUtils.ParseRow(headerLine, columnCount, alignments, headerRowIndex,
-         ref writer, lastChild.TextSpan.Start, isHeader: true);
-
-      var bodyNodeIndex = writer.WrittenSpan.Length;
-      writer.Add(new MarkdownNode
-      {
-         Type = NodeType.TableBody,
-         FirstChildIndex = -1,
-         LastChildIndex = -1,
-         NextSiblingIndex = -1
-      });
-      LinkNodes(tableIndex, bodyNodeIndex);
-
-      state.ConsumeRest();
-      return true;
-   }
-
    public void Dispose()
    {
-      _writer.Dispose();
+      _arena.Dispose();
    }
 }

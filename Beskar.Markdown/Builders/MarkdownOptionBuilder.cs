@@ -1,6 +1,6 @@
-using Beskar.Markdown.Addons;
 using Beskar.Markdown.Addons.Interfaces;
 using Beskar.Markdown.Parsing.Blocks;
+using Beskar.Markdown.Parsing.Inlines;
 using Beskar.Markdown.Parsing.Interfaces;
 using Beskar.Markdown.Parsing.Models;
 using Beskar.Markdown.Rendering;
@@ -10,47 +10,41 @@ namespace Beskar.Markdown.Builders;
 
 public sealed class MarkdownOptionBuilder
 {
-   private static readonly RenderOptions _defaultRenderOptions = RenderOptions.HtmlDefault;
-   private static readonly ParserOptions _defaultParserOptions = ParserOptions.Default;
-   
-   // common
    private readonly List<IMarkdownExtension> _extensions = [];
-   
+
    // render options
    private bool _preserveSoftBreaks = true;
+   private bool _addBlockNewLines = true;
    private bool _enableSluggableHeaders;
    private bool _enableVariables;
-   
+   private int _maxVariableDepth = 8;
+
    private ICodeBlockRenderer? _codeBlockRenderer;
-   
-   private readonly List<INodeRenderer> _nodeRenderers = new (_defaultRenderOptions.NodeRenderers.Length);
-   
    private Func<ReadOnlySpan<char>, string>? _sanitizerFunc;
-   
+
    // parser options
-   private readonly List<IBlockParser> _blockParsers = new (_defaultParserOptions.BlockParsers.Length);
-   private readonly List<IInlineParser> _inlineParsers = new (_defaultParserOptions.InlineParsers.Length);
-   
    private int _maxBlockDepth = 16;
    private bool _parseFrontMatter;
-   
+
    private MarkdownOptionBuilder()
    {
-      _blockParsers.AddRange(_defaultParserOptions.BlockParsers);
-      _inlineParsers.AddRange(_defaultParserOptions.InlineParsers);
-      
-      _nodeRenderers.AddRange(_defaultRenderOptions.NodeRenderers);
    }
-   
+
    public MarkdownOptionBuilder WithMaxBlockDepth(int maxBlockDepth)
    {
       _maxBlockDepth = maxBlockDepth;
       return this;
    }
 
-   public MarkdownOptionBuilder WithFrontMatter()
+   public MarkdownOptionBuilder WithMaxVariableDepth(int maxVariableDepth)
    {
-      _parseFrontMatter = true;
+      _maxVariableDepth = maxVariableDepth;
+      return this;
+   }
+
+   public MarkdownOptionBuilder WithFrontMatter(bool enable = true)
+   {
+      _parseFrontMatter = enable;
       return this;
    }
 
@@ -59,16 +53,22 @@ public sealed class MarkdownOptionBuilder
       _sanitizerFunc = sanitizerFunc;
       return this;
    }
-   
+
    public MarkdownOptionBuilder WithPreserveSoftBreaks(bool preserveSoftBreaks)
    {
       _preserveSoftBreaks = preserveSoftBreaks;
       return this;
    }
 
-   public MarkdownOptionBuilder WithSluggableHeaders()
+   public MarkdownOptionBuilder WithAddBlockNewLines(bool addBlockNewLines)
    {
-      _enableSluggableHeaders = true;
+      _addBlockNewLines = addBlockNewLines;
+      return this;
+   }
+
+   public MarkdownOptionBuilder WithSluggableHeaders(bool enable = true)
+   {
+      _enableSluggableHeaders = enable;
       return this;
    }
 
@@ -88,48 +88,97 @@ public sealed class MarkdownOptionBuilder
    {
       return WithExtensions(extension);
    }
-   
+
    public MarkdownOptionBuilder WithExtensions(params ReadOnlySpan<IMarkdownExtension> extensions)
    {
       _extensions.AddRange(extensions);
       return this;
    }
-   
+
    public MarkdownOptions Build()
    {
+      var baseParserDefaults = _enableVariables
+         ? ParserOptions.DefaultWithVariables
+         : ParserOptions.Default;
+
+      var htmlDefaults = RenderOptions.HtmlDefaultShared;
+      var plainDefaults = RenderOptions.PlainDefaultShared;
+
+      var blockParsers = new List<IBlockParser>(baseParserDefaults.BlockParsers.Length);
+      blockParsers.AddRange(baseParserDefaults.BlockParsers);
+
+      var inlineParsers = new List<IInlineParser>(baseParserDefaults.InlineParsers.Length);
+      inlineParsers.AddRange(baseParserDefaults.InlineParsers);
+
+      var htmlRenderers = new List<INodeRenderer>(htmlDefaults.NodeRenderers.Length);
+      htmlRenderers.AddRange(htmlDefaults.NodeRenderers);
+
+      var plainRenderers = new List<INodeRenderer>(plainDefaults.NodeRenderers.Length);
+      plainRenderers.AddRange(plainDefaults.NodeRenderers);
+
       foreach (var extension in _extensions)
       {
-         _nodeRenderers.AddRange(extension.Renderers);
+         htmlRenderers.AddRange(extension.Renderers);
 
-         switch (extension)
+         if (extension.PlainRenderers.Length > 0)
          {
-            case BaseInlineExtension inline:
-               _inlineParsers.AddRange(inline.Parsers);
-               break;
-            case BaseBlockExtension block:
-               _blockParsers.AddRange(block.Parsers);
-               break;
+            plainRenderers.AddRange(extension.PlainRenderers);
+         }
+         else if (extension.Renderers.Length > 0)
+         {
+            plainRenderers.AddRange(extension.Renderers);
+         }
+
+         if (extension.BlockParsers.Length > 0)
+         {
+            blockParsers.AddRange(extension.BlockParsers);
+         }
+
+         if (extension.InlineParsers.Length > 0)
+         {
+            inlineParsers.AddRange(extension.InlineParsers);
          }
       }
 
-      if (_enableVariables && !_blockParsers.Any(p => p is VariableBlockParser))
+      if (_enableVariables)
       {
-         _blockParsers.Add(new VariableBlockParser());
+         if (!blockParsers.Any(p => p is VariableBlockParser))
+         {
+            blockParsers.Add(new VariableBlockParser());
+         }
+
+         if (!inlineParsers.Any(p => p is VariableParser))
+         {
+            inlineParsers.Add(new VariableParser());
+         }
       }
-      
-      return new MarkdownOptions()
+
+      return new MarkdownOptions
       {
-         RenderOptions = new RenderOptions(_nodeRenderers)
+         RenderOptions = new RenderOptions(htmlRenderers)
          {
             PreserveSoftBreaks = _preserveSoftBreaks,
+            AddBlockNewLines = _addBlockNewLines,
             SanitizerFunc = _sanitizerFunc,
             EnableSluggableHeaders = _enableSluggableHeaders,
             EnableVariables = _enableVariables,
+            MaxVariableDepth = _maxVariableDepth,
             CodeBlockRenderer = _codeBlockRenderer
          },
-         ParserOptions = new ParserOptions(_blockParsers, _inlineParsers)
+         PlainRenderOptions = new RenderOptions(plainRenderers)
+         {
+            PreserveSoftBreaks = _preserveSoftBreaks,
+            AddBlockNewLines = _addBlockNewLines,
+            SanitizerFunc = _sanitizerFunc,
+            EnableSluggableHeaders = _enableSluggableHeaders,
+            EnableVariables = _enableVariables,
+            MaxVariableDepth = _maxVariableDepth,
+            CodeBlockRenderer = _codeBlockRenderer
+         },
+         ParserOptions = new ParserOptions(blockParsers, inlineParsers)
          {
             MaxBlockDepth = _maxBlockDepth,
+            MaxVariableDepth = _maxVariableDepth,
             ParseFrontMatter = _parseFrontMatter,
             EnableVariables = _enableVariables
          }
@@ -139,8 +188,5 @@ public sealed class MarkdownOptionBuilder
    /// <summary>
    /// Creates a new instance of <see cref="MarkdownOptionBuilder"/> with default options.
    /// </summary>
-   public static MarkdownOptionBuilder Create()
-   {
-      return new MarkdownOptionBuilder();
-   }
+   public static MarkdownOptionBuilder Create() => new();
 }

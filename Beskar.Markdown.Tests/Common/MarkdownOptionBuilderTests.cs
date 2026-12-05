@@ -112,16 +112,16 @@ public sealed class MarkdownOptionBuilderTests
         public int Priority => 0;
         public int SupportedTypeValue => 1000;
         public char TriggerChar => 'm';
-        public char TriggerAltChar => 'm';
-        public bool TryMatch<TData>(ref InlineState<TData> state, int parentIndex, ref BufferWriter<MarkdownNode> writer, scoped ref InlineParser<TData> parser, ParserOptions options) => false;
+        public char TriggerAltChar => '\0';
+        public bool TryMatch<TData>(ref InlineState<TData> state, int parentIndex, ref MarkdownNodeArena arena, scoped ref InlineParser<TData> parser, ParserOptions options) => false;
     }
 
     private class MockBlockParser : IBlockParser
     {
         public int Priority => 0;
         public int SupportedTypeValue => 1001;
-        public int TryMatch<TData>(ref LineState<TData> state, int parentIndex, ref BufferWriter<MarkdownNode> writer) => -1;
-        public bool CanContinue<TData>(ref MarkdownNode node, ref LineState<TData> state, ref BufferWriter<MarkdownNode> writer) => false;
+        public int TryMatch<TData>(ref LineState<TData> state, in BlockMatchContext matchContext, ref MarkdownNodeArena arena) => -1;
+        public bool CanContinue<TData>(int nodeIndex, ref LineState<TData> state, ref MarkdownNodeArena arena) => false;
     }
 
     private class MockRenderer : INodeRenderer
