@@ -5,6 +5,7 @@ public enum NodeType
    // Meta
    Document,
    IndentedCodeFragment,
+   RawLineFragment,
    
    // Blocks
    BlockQuote,

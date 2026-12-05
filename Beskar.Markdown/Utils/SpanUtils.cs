@@ -13,39 +13,33 @@ public static class SpanUtils
       consumed = 0;
       decoded = [];
       
-      if (span.Length < 3) 
+      if (span.Length < 3 || span[0] != '&') 
          return false;
 
-      var semiColonIndex = span.IndexOf(';');
-      if (semiColonIndex is -1 or > 32) 
+      var searchSpan = span.Length > 33 ? span[..33] : span;
+      var semiColonIndex = searchSpan.IndexOf(';');
+      if (semiColonIndex is < 2 or > 32) 
          return false;
 
       var content = span[1..semiColonIndex];
 
-      // Handle Numeric Entities (&#10; or &#x0A;)
+      // Handle Numeric Entities (&#10; or &#x0A;) per CommonMark §2.5:
+      // Decimal: 1..7 ASCII digits; Hex: 1..6 ASCII hex digits.
       if (content.Length > 1 && content[0] == '#')
       {
-         var isHex = content.Length > 2 && (content[1] == 'x' || content[1] == 'X');
+         var isHex = content[1] is 'x' or 'X';
          var numberSpan = isHex ? content[2..] : content[1..];
-      
-         var style = isHex 
-            ? System.Globalization.NumberStyles.HexNumber 
-            : System.Globalization.NumberStyles.Integer;
-      
-         if (uint.TryParse(numberSpan, style, null, out var codePoint))
-         {
-            if (codePoint > 0x10FFFF) 
-               return false;
 
+         if (TryParseNumericCodePoint(numberSpan, isHex, out var codePoint))
+         {
             consumed = semiColonIndex + 1;
-            if (codePoint is 0 or >= 0xD800 and <= 0xDFFF)
+            if (codePoint is 0 or > 0x10FFFF or (>= 0xD800 and <= 0xDFFF))
             {
                if (destination.IsEmpty) 
                   return false;
 
                destination[0] = '\uFFFD';
                decoded = destination[..1];
-               
                return true;
             }
 
@@ -55,7 +49,6 @@ public static class SpanUtils
 
                destination[0] = (char)codePoint;
                decoded = destination[..1];
-               
                return true;
             }
 
@@ -63,9 +56,10 @@ public static class SpanUtils
 
             var charsWritten = new Rune((int)codePoint).EncodeToUtf16(destination);
             decoded = destination[..charsWritten];
-            
             return true;
          }
+
+         return false;
       }
 
       if (content is "ngE")
@@ -86,7 +80,7 @@ public static class SpanUtils
          "apos"     => '\'',
          
          // Controls and Basic Symbols
-         "nbsp"     => ' ',
+         "nbsp"     => '\u00A0',
          "iexcl"    => '¡',
          "cent"     => '¢',
          "pound"    => '£',
@@ -368,6 +362,71 @@ public static class SpanUtils
       }
 
       return false;
+   }
+
+   private static bool TryParseNumericCodePoint(ReadOnlySpan<char> digits, bool isHex, out uint codePoint)
+   {
+      codePoint = 0;
+      if (digits.IsEmpty)
+      {
+         return false;
+      }
+
+      if (isHex)
+      {
+         if (digits.Length > 6)
+         {
+            return false;
+         }
+
+         uint value = 0;
+         for (var i = 0; i < digits.Length; i++)
+         {
+            var c = digits[i];
+            uint nibble;
+            if ((uint)(c - '0') <= 9)
+            {
+               nibble = (uint)(c - '0');
+            }
+            else if ((uint)(c - 'a') <= 5)
+            {
+               nibble = (uint)(c - 'a' + 10);
+            }
+            else if ((uint)(c - 'A') <= 5)
+            {
+               nibble = (uint)(c - 'A' + 10);
+            }
+            else
+            {
+               return false;
+            }
+
+            value = (value << 4) | nibble;
+         }
+
+         codePoint = value;
+         return true;
+      }
+
+      if (digits.Length > 7)
+      {
+         return false;
+      }
+
+      uint decValue = 0;
+      for (var i = 0; i < digits.Length; i++)
+      {
+         var digit = (uint)(digits[i] - '0');
+         if (digit > 9)
+         {
+            return false;
+         }
+
+         decValue = decValue * 10 + digit;
+      }
+
+      codePoint = decValue;
+      return true;
    }
 
    public static int CountTrailingSpaces(ReadOnlySpan<char> span)
