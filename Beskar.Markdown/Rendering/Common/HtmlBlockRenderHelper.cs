@@ -39,7 +39,7 @@ internal static class HtmlBlockRenderHelper
                WriteSpaces(ref writer, child.LeadingVirtualSpaces);
             }
 
-            writer.Write(child.TextSpan.Slice(rawText));
+            writer.WriteNullSafe(child.TextSpan.Slice(rawText));
          }
       }
       else
@@ -74,7 +74,7 @@ internal static class HtmlBlockRenderHelper
       var crIndex = text.IndexOf('\r');
       if (crIndex == -1)
       {
-         writer.Write(text);
+         writer.WriteNullSafe(text);
          return;
       }
 
@@ -84,14 +84,14 @@ internal static class HtmlBlockRenderHelper
          var rel = text[pos..].IndexOf('\r');
          if (rel == -1)
          {
-            writer.Write(text[pos..]);
+            writer.WriteNullSafe(text[pos..]);
             return;
          }
 
          var abs = pos + rel;
          if (abs > pos)
          {
-            writer.Write(text[pos..abs]);
+            writer.WriteNullSafe(text[pos..abs]);
          }
 
          writer.WriteLine();

@@ -22,7 +22,7 @@ public sealed class PlainLinkRenderer : INodeRenderer
 
       if (current.FirstChildIndex == -1)
       {
-         writer.Write(url);
+         writer.WriteNullSafe(url);
          return;
       }
 
@@ -33,7 +33,7 @@ public sealed class PlainLinkRenderer : INodeRenderer
       if (!url.IsEmpty && !linkText.SequenceEqual(url))
       {
          writer.Write(" (");
-         writer.Write(url);
+         writer.WriteNullSafe(url);
          writer.Write(")");
       }
    }

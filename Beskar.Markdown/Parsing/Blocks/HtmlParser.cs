@@ -109,6 +109,33 @@ public sealed class HtmlParser : IBlockParser
       return true;
    }
 
+   internal static bool IsInterruptingBlockStart<TData>(in LineState<TData> state)
+   {
+      if (state.IsBlank || state.LeadingSpaces >= 4)
+      {
+         return false;
+      }
+
+      var line = state.RawLine[state.FirstNonSpaceIndex..];
+      if (line.Length < 2 || line[0] != '<')
+      {
+         return false;
+      }
+
+      var type = GetHtmlBlockType(line);
+      if (type is -1 or 7 || IsAutolinkStart(line))
+      {
+         return false;
+      }
+
+      if (type == 6 && line.StartsWith("</pre", StringComparison.OrdinalIgnoreCase))
+      {
+         return false;
+      }
+
+      return true;
+   }
+
    private static int GetHtmlBlockType(ReadOnlySpan<char> line)
    {
       if (line.StartsWith("<!--", StringComparison.Ordinal)) return 2;

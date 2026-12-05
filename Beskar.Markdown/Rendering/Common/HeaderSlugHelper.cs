@@ -31,7 +31,10 @@ internal static class HeaderSlugHelper
          if (!hasWrittenContent)
          {
             slugWriter.Write("section");
-            plainTextWriter.Write("section");
+            if (plainTextWriter.WrittenSpan.IsEmpty)
+            {
+               plainTextWriter.Write("section");
+            }
          }
 
          var baseSlug = slugWriter.ToString();
@@ -71,7 +74,7 @@ internal static class HeaderSlugHelper
       {
          ref readonly var child = ref nodes[childIdx];
 
-         if (child.Type is NodeType.Text or NodeType.InlineCode)
+         if (child.Type is NodeType.Text or NodeType.InlineCode or NodeType.Autolink)
          {
             var text = rawText.Slice(child.TextSpan.Start, child.TextSpan.Length);
             plainTextWriter.Write(text);
@@ -96,6 +99,15 @@ internal static class HeaderSlugHelper
                {
                   pendingHyphen = true;
                }
+            }
+         }
+         else if (child.Type is NodeType.SoftBreak or NodeType.LineBreak)
+         {
+            charBuffer[0] = ' ';
+            plainTextWriter.Write(charBuffer);
+            if (hasWrittenContent)
+            {
+               pendingHyphen = true;
             }
          }
 

@@ -66,11 +66,11 @@ internal static class CodeBlockRenderHelper
             {
                if (htmlEncode)
                {
-                  writer.WriteHtmlEncoded(lineSpan, encodeApostrophe: false);
+                  writer.WriteMarkdownHtmlEncoded(lineSpan, encodeApostrophe: false);
                }
                else
                {
-                  writer.Write(lineSpan);
+                  writer.WriteNullSafe(lineSpan);
                }
             }
 
@@ -168,11 +168,11 @@ internal static class CodeBlockRenderHelper
                var content = child.TextSpan.Slice(rawText);
                if (htmlEncode)
                {
-                  writer.WriteHtmlEncoded(content, encodeApostrophe: false);
+                  writer.WriteMarkdownHtmlEncoded(content, encodeApostrophe: false);
                }
                else
                {
-                  writer.Write(content);
+                  writer.WriteNullSafe(content);
                }
             }
 
@@ -265,11 +265,11 @@ internal static class CodeBlockRenderHelper
       {
          if (htmlEncode)
          {
-            writer.WriteHtmlEncoded(text, encodeApostrophe: false);
+            writer.WriteMarkdownHtmlEncoded(text, encodeApostrophe: false);
          }
          else
          {
-            writer.Write(text);
+            writer.WriteNullSafe(text);
          }
          return;
       }
@@ -281,8 +281,8 @@ internal static class CodeBlockRenderHelper
          if (rel == -1)
          {
             var tail = text[pos..];
-            if (htmlEncode) writer.WriteHtmlEncoded(tail, encodeApostrophe: false);
-            else writer.Write(tail);
+            if (htmlEncode) writer.WriteMarkdownHtmlEncoded(tail, encodeApostrophe: false);
+            else writer.WriteNullSafe(tail);
             return;
          }
 
@@ -290,8 +290,8 @@ internal static class CodeBlockRenderHelper
          if (abs > pos)
          {
             var segment = text[pos..abs];
-            if (htmlEncode) writer.WriteHtmlEncoded(segment, encodeApostrophe: false);
-            else writer.Write(segment);
+            if (htmlEncode) writer.WriteMarkdownHtmlEncoded(segment, encodeApostrophe: false);
+            else writer.WriteNullSafe(segment);
          }
 
          writer.WriteLine();

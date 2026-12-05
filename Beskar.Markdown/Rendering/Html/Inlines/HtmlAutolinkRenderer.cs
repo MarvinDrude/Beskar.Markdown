@@ -29,7 +29,7 @@ public sealed class HtmlAutolinkRenderer : INodeRenderer
       writer.WriteCommonMarkdownUrlEncoded(url, processEscapes: false);
       writer.Write("\">");
       
-      writer.WriteHtmlEncoded(url, encodeApostrophe: false);
+      writer.WriteMarkdownHtmlEncoded(url, encodeApostrophe: false);
       writer.Write("</a>");
    }
 }

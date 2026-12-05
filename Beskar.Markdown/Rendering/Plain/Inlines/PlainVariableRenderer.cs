@@ -35,7 +35,7 @@ public sealed class PlainVariableRenderer : INodeRenderer
       switch (current.VariableFormat)
       {
          case VariableFormat.Html:
-            writer.Write(value);
+            writer.WriteNullSafe(value.AsSpan());
             if (isBlock && options.AddBlockNewLines)
             {
                writer.WriteLine();
@@ -48,7 +48,7 @@ public sealed class PlainVariableRenderer : INodeRenderer
 
          case VariableFormat.Text:
          default:
-            writer.Write(value);
+            writer.WriteNullSafe(value.AsSpan());
             if (isBlock && options.AddBlockNewLines)
             {
                writer.WriteLine();

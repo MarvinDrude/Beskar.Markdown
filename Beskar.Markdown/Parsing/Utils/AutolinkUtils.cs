@@ -98,7 +98,6 @@ internal static class AutolinkUtils
       }
 
       var labelLength = 0;
-      var hasDot = false;
 
       for (var i = 0; i < domainPart.Length; i++)
       {
@@ -120,7 +119,6 @@ internal static class AutolinkUtils
                return false;
             }
 
-            hasDot = true;
             labelLength = 0;
             continue;
          }
@@ -143,7 +141,7 @@ internal static class AutolinkUtils
          return false;
       }
 
-      return labelLength > 0 && hasDot;
+      return labelLength > 0;
    }
 
    private static bool IsEmailLocalPartPunctuation(char c)

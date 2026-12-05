@@ -35,7 +35,7 @@ public sealed class HtmlVariableRenderer : INodeRenderer
       switch (current.VariableFormat)
       {
          case VariableFormat.Html:
-            writer.Write(value);
+            writer.WriteNullSafe(value.AsSpan());
             if (isBlock && options.AddBlockNewLines)
             {
                writer.WriteLine();
@@ -51,7 +51,7 @@ public sealed class HtmlVariableRenderer : INodeRenderer
             if (isBlock)
             {
                writer.Write("<p>");
-               writer.WriteHtmlEncoded(value.AsSpan(), encodeApostrophe: false);
+               writer.WriteMarkdownHtmlEncoded(value.AsSpan(), encodeApostrophe: false);
                if (options.AddBlockNewLines)
                {
                   writer.WriteLine("</p>");
@@ -63,7 +63,7 @@ public sealed class HtmlVariableRenderer : INodeRenderer
             }
             else
             {
-               writer.WriteHtmlEncoded(value.AsSpan(), encodeApostrophe: false);
+               writer.WriteMarkdownHtmlEncoded(value.AsSpan(), encodeApostrophe: false);
             }
             break;
       }

@@ -1,5 +1,6 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Rendering.Common;
 using Beskar.Markdown.Rendering.Interfaces;
 using Beskar.Memory.Writers;
 
@@ -38,12 +39,23 @@ public sealed class PlainImageRenderer : INodeRenderer
                writer.WriteHtmlDecoded(child.TextSpan.Slice(rawText));
                break;
             case NodeType.Autolink:
-               writer.Write(child.TextSpan.Slice(rawText));
+               writer.WriteNullSafe(child.TextSpan.Slice(rawText));
                break;
             case NodeType.InlineHtml:
                break;
             case NodeType.InlineCode:
-               writer.Write(child.TextSpan.Slice(rawText));
+               InlineCodeRenderHelper.WriteInlineCode(rawText, ref writer, in child, nodes, htmlEncode: false);
+               break;
+            case NodeType.Variable:
+               if (options.EnableVariables)
+               {
+                  var varName = child.TextSpan.Slice(rawText);
+                  var value = VariableRenderHelper.ResolveValue(context, varName);
+                  if (!string.IsNullOrEmpty(value))
+                  {
+                     writer.WriteNullSafe(value.AsSpan());
+                  }
+               }
                break;
             case NodeType.SoftBreak:
             case NodeType.LineBreak:

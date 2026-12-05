@@ -26,7 +26,7 @@ public sealed class StrikethroughParser : IInlineParser
       }
 
       var closeIdx = FindClosingDoubleTilde(text);
-      if (closeIdx == -1)
+      if (closeIdx <= 2)
       {
          return false;
       }
@@ -59,6 +59,7 @@ public sealed class StrikethroughParser : IInlineParser
             var tickLen = 1;
             while (i + tickLen < text.Length && text[i + tickLen] == '`') tickLen++;
 
+            var matchedClose = false;
             var j = i + tickLen;
             while (j < text.Length)
             {
@@ -69,6 +70,7 @@ public sealed class StrikethroughParser : IInlineParser
                   if (closeLen == tickLen)
                   {
                      i = j + closeLen - 1;
+                     matchedClose = true;
                      break;
                   }
                   j += closeLen;
@@ -77,6 +79,11 @@ public sealed class StrikethroughParser : IInlineParser
                {
                   j++;
                }
+            }
+
+            if (!matchedClose)
+            {
+               i += tickLen - 1;
             }
 
             continue;

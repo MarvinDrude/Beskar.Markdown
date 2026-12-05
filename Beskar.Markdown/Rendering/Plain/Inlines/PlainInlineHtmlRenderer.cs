@@ -18,6 +18,6 @@ public sealed class PlainInlineHtmlRenderer : INodeRenderer
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
-      writer.Write(current.TextSpan.Slice(rawText));
+      writer.WriteNullSafe(current.TextSpan.Slice(rawText));
    }
 }

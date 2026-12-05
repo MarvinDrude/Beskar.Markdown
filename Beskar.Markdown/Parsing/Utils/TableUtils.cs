@@ -24,7 +24,7 @@ public static class TableUtils
 
          if (line[i] == '|')
          {
-            if (!hasSeenCell && cellCount > 0)
+            if (!hasSeenCell)
             {
                return false;
             }

@@ -20,6 +20,7 @@ public ref struct InlineState<TData>(
    public int LineStart = globalOffset;
    public int BlockStart = globalOffset;
    public int BlockEnd = rawText.Length;
+   public int CurrentLineNodeIndex = -1;
 
    public bool IsLastLine = true;
 

@@ -175,6 +175,11 @@ public sealed class TableParser : IBlockParser
          return true;
       }
 
+      if (c == '<' && HtmlParser.IsInterruptingBlockStart(in state))
+      {
+         return true;
+      }
+
       if (c is '*' or '-' or '+' || char.IsAsciiDigit(c))
       {
          if (ListUtils.IsListMarker(ref state, out _, out _, out _))

@@ -21,6 +21,20 @@ internal static class VariableRenderHelper
          return null;
       }
 
+      if (context.VariableResolver is not null)
+      {
+         var resolved = context.VariableResolver(nameSpan.ToString());
+         if (resolved is not null)
+         {
+            return resolved;
+         }
+      }
+
+      if (context.Data is null)
+      {
+         return null;
+      }
+
       if (context.Data is Dictionary<string, string> concreteStrDict
           && concreteStrDict.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(nameSpan, out var fastDictVal))
       {
@@ -34,15 +48,6 @@ internal static class VariableRenderHelper
       }
 
       var name = nameSpan.ToString();
-
-      if (context.VariableResolver is not null)
-      {
-         var resolved = context.VariableResolver(name);
-         if (resolved is not null)
-         {
-            return resolved;
-         }
-      }
 
       if (context.Data is IDictionary<string, string> dict && dict.TryGetValue(name, out var dictVal))
       {

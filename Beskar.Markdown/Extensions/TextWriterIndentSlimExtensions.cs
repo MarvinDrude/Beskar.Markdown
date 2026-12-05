@@ -9,19 +9,81 @@ namespace Beskar.Markdown.Extensions;
 public static class TextWriterIndentSlimExtensions
 {
    private static readonly SearchValues<char> DecodeSearchValues =
-      SearchValues.Create('\\', '&');
+      SearchValues.Create('\\', '&', '\0');
 
    private static readonly SearchValues<char> DecodeAndEncodeSearchValues =
-      SearchValues.Create('\\', '&', '<', '>', '"');
+      SearchValues.Create('\\', '&', '<', '>', '"', '\0');
 
    private static readonly SearchValues<char> DecodeAndEncodeWithAposSearchValues =
-      SearchValues.Create('\\', '&', '<', '>', '"', '\'');
+      SearchValues.Create('\\', '&', '<', '>', '"', '\'', '\0');
 
    private static readonly SearchValues<char> UrlSpecialSearchValues =
       SearchValues.Create(' ', '"', '\'', '<', '>', '[', ']', '\\', '`', '&', '|', '^');
 
    extension(ref TextWriterIndentSlim writer)
    {
+      public void WriteMarkdownHtmlEncoded(scoped ReadOnlySpan<char> text, bool encodeApostrophe = false)
+      {
+         if (text.IsEmpty) return;
+
+         var nullIdx = text.IndexOf('\0');
+         if (nullIdx == -1)
+         {
+            writer.WriteHtmlEncoded(text, encodeApostrophe: encodeApostrophe);
+            return;
+         }
+
+         var pos = 0;
+         while (pos < text.Length)
+         {
+            var rel = text[pos..].IndexOf('\0');
+            if (rel == -1)
+            {
+               writer.WriteHtmlEncoded(text[pos..], encodeApostrophe: encodeApostrophe);
+               return;
+            }
+
+            if (rel > 0)
+            {
+               writer.WriteHtmlEncoded(text.Slice(pos, rel), encodeApostrophe: encodeApostrophe);
+            }
+
+            writer.Write("\uFFFD");
+            pos += rel + 1;
+         }
+      }
+
+      public void WriteNullSafe(scoped ReadOnlySpan<char> text)
+      {
+         if (text.IsEmpty) return;
+
+         var nullIdx = text.IndexOf('\0');
+         if (nullIdx == -1)
+         {
+            writer.Write(text);
+            return;
+         }
+
+         var pos = 0;
+         while (pos < text.Length)
+         {
+            var rel = text[pos..].IndexOf('\0');
+            if (rel == -1)
+            {
+               writer.Write(text[pos..]);
+               return;
+            }
+
+            if (rel > 0)
+            {
+               writer.Write(text.Slice(pos, rel));
+            }
+
+            writer.Write("\uFFFD");
+            pos += rel + 1;
+         }
+      }
+
       public void WriteHtmlDecoded(scoped ReadOnlySpan<char> text)
       {
          if (text.IsEmpty) return;
@@ -72,6 +134,14 @@ public static class TextWriterIndentSlimExtensions
                   lastIndex = i;
                   continue;
                }
+            }
+            else if (c == '\0')
+            {
+               if (i > lastIndex) writer.Write(text[lastIndex..i]);
+               writer.Write("\uFFFD");
+               i++;
+               lastIndex = i;
+               continue;
             }
 
             i++;
@@ -149,6 +219,7 @@ public static class TextWriterIndentSlimExtensions
                '&' => "&amp;",
                '"' => "&quot;",
                '\'' when encodeApostrophe => "&#39;",
+               '\0' => "\uFFFD",
                _ => []
             };
 

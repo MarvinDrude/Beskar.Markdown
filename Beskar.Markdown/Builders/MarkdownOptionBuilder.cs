@@ -169,11 +169,9 @@ public sealed class MarkdownOptionBuilder
          {
             PreserveSoftBreaks = _preserveSoftBreaks,
             AddBlockNewLines = _addBlockNewLines,
-            SanitizerFunc = _sanitizerFunc,
             EnableSluggableHeaders = _enableSluggableHeaders,
             EnableVariables = _enableVariables,
-            MaxVariableDepth = _maxVariableDepth,
-            CodeBlockRenderer = _codeBlockRenderer
+            MaxVariableDepth = _maxVariableDepth
          },
          ParserOptions = new ParserOptions(blockParsers, inlineParsers)
          {

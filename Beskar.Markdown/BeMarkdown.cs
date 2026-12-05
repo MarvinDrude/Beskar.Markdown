@@ -190,13 +190,42 @@ public static class BeMarkdown
          parser.ParseInto(context, parserOptions);
 
          var html = RenderToString(markdown, context, parser.WrittenNodes, htmlOptions);
-         var plain = RenderToString(markdown, context, parser.WrittenNodes, plainOptions);
+         var plain = RenderToString(
+            markdown,
+            context,
+            parser.WrittenNodes,
+            GetDualPassPlainOptions(htmlOptions, plainOptions));
          return new MarkdownRenderedOutput(html, plain);
       }
       finally
       {
          ReturnScratchContext(context);
       }
+   }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   public static MarkdownFullResult<object> ParseFull(
+      [StringSyntax("Markdown")] string markdown,
+      MarkdownOptions? options = null)
+   {
+      return ParseFullContextual<object>(markdown.AsSpan(), options);
+   }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   public static MarkdownFullResult<object> ParseFull(
+      [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
+      MarkdownOptions? options = null)
+   {
+      return ParseFullContextual<object>(markdown, options);
+   }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   public static MarkdownFullResult<TContext> ParseFullContextual<TContext>(
+      [StringSyntax("Markdown")] string markdown,
+      MarkdownOptions? options = null,
+      TContext? data = default)
+   {
+      return ParseFullContextual(markdown.AsSpan(), options, data);
    }
 
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -214,8 +243,26 @@ public static class BeMarkdown
       var context = parser.Parse(parserOptions, data);
 
       var html = RenderToString(markdown, context, parser.WrittenNodes, htmlOptions);
-      var plain = RenderToString(markdown, context, parser.WrittenNodes, plainOptions);
+      var plain = RenderToString(
+         markdown,
+         context,
+         parser.WrittenNodes,
+         GetDualPassPlainOptions(htmlOptions, plainOptions));
       return new MarkdownFullResult<TContext>(html, plain, context);
+   }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   private static RenderOptions GetDualPassPlainOptions(RenderOptions htmlOptions, RenderOptions plainOptions)
+   {
+      if (!htmlOptions.EnableSluggableHeaders || !plainOptions.EnableSluggableHeaders)
+      {
+         return plainOptions;
+      }
+
+      var cloned = plainOptions.Clone();
+      cloned.EnableSluggableHeaders = false;
+
+      return cloned;
    }
 
    [MethodImpl(MethodImplOptions.AggressiveInlining)]

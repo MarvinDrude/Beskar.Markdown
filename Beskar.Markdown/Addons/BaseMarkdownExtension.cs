@@ -10,7 +10,7 @@ public abstract class BaseMarkdownExtension : IMarkdownExtension
 
    public INodeRenderer[] PlainRenderers { get; set; } = [];
 
-   public virtual IBlockParser[] BlockParsers => [];
+   public virtual IBlockParser[] BlockParsers { get; set; } = [];
 
-   public virtual IInlineParser[] InlineParsers => [];
+   public virtual IInlineParser[] InlineParsers { get; set; } = [];
 }

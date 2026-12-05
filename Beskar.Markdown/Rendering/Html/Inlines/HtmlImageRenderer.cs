@@ -1,5 +1,6 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Rendering.Common;
 using Beskar.Markdown.Rendering.Interfaces;
 using Beskar.Memory.Writers;
 
@@ -54,13 +55,24 @@ public sealed class HtmlImageRenderer : INodeRenderer
                writer.WriteHtmlDecodedAndEncoded(child.TextSpan.Slice(rawText), encodeApostrophe: false);
                break;
             case NodeType.Autolink:
-               writer.WriteHtmlEncoded(child.TextSpan.Slice(rawText), encodeApostrophe: false);
+               writer.WriteMarkdownHtmlEncoded(child.TextSpan.Slice(rawText), encodeApostrophe: false);
                break;
             case NodeType.InlineHtml:
                // CommonMark §6.4: Raw HTML tags are stripped from image alt attributes
                break;
             case NodeType.InlineCode:
-               WriteCodeAltText(ref writer, child.TextSpan.Slice(rawText));
+               InlineCodeRenderHelper.WriteInlineCode(rawText, ref writer, in child, nodes, htmlEncode: true);
+               break;
+            case NodeType.Variable:
+               if (options.EnableVariables)
+               {
+                  var varName = child.TextSpan.Slice(rawText);
+                  var value = VariableRenderHelper.ResolveValue(context, varName);
+                  if (!string.IsNullOrEmpty(value))
+                  {
+                     writer.WriteMarkdownHtmlEncoded(value.AsSpan(), encodeApostrophe: false);
+                  }
+               }
                break;
             case NodeType.SoftBreak:
             case NodeType.LineBreak:
@@ -72,29 +84,6 @@ public sealed class HtmlImageRenderer : INodeRenderer
          }
 
          childIndex = child.NextSiblingIndex;
-      }
-   }
-
-   private static void WriteCodeAltText(ref TextWriterIndentSlim writer, ReadOnlySpan<char> span)
-   {
-      var i = 0;
-      while (i < span.Length)
-      {
-         var nl = span[i..].IndexOfAny('\n', '\r');
-         if (nl == -1)
-         {
-            writer.WriteHtmlEncoded(span[i..], encodeApostrophe: false);
-            return;
-         }
-
-         var abs = i + nl;
-         writer.WriteHtmlEncoded(span[i..abs], encodeApostrophe: false);
-         writer.Write(" ");
-         i = abs + 1;
-         if (i < span.Length && span[abs] == '\r' && span[i] == '\n')
-         {
-            i++;
-         }
       }
    }
 }

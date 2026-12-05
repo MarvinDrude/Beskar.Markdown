@@ -119,6 +119,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
                LineStart = lineStart,
                BlockStart = blockStart,
                BlockEnd = blockEnd,
+               CurrentLineNodeIndex = nextNode,
                IsLastLine = isLastLine
             };
 
