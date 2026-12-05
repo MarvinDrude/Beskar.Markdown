@@ -138,6 +138,11 @@ public static partial class BeMarkdown
       return WriteHtmlUtf8(markdown, destination, options.ParserOptions, options.RenderOptions);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and writes the rendered HTML directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -149,6 +154,11 @@ public static partial class BeMarkdown
       return WriteContextualHtmlUtf8(markdown.AsSpan(), destination, parserOptions, renderOptions, data);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and writes the rendered HTML directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -160,6 +170,11 @@ public static partial class BeMarkdown
       return WriteContextualHtmlUtf8(markdown.AsSpan(), destination, options.ParserOptions, options.RenderOptions, data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and writes the rendered HTML directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -176,6 +191,11 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and writes the rendered HTML directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -187,6 +207,11 @@ public static partial class BeMarkdown
       return WriteContextualHtmlUtf8(markdown, destination, options.ParserOptions, options.RenderOptions, data);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and writes the rendered HTML directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -198,6 +223,11 @@ public static partial class BeMarkdown
       return WriteContextualHtmlUtf8(markdown.AsSpan(), destination, parserOptions, renderOptions, data);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and writes the rendered HTML directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -209,6 +239,11 @@ public static partial class BeMarkdown
       return WriteContextualHtmlUtf8(markdown.AsSpan(), destination, options.ParserOptions, options.RenderOptions, data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and writes the rendered HTML directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -225,6 +260,11 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and writes the rendered HTML directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -301,6 +341,10 @@ public static partial class BeMarkdown
       return TryWriteHtmlUtf8(markdown, destination, out bytesWritten, options.ParserOptions, options.RenderOptions);
    }
 
+   /// <summary>
+   /// Attempts to render Markdown with custom typed context data directly as UTF-8 HTML bytes into <paramref name="destination"/>.
+   /// Returns <see langword="false"/> if <paramref name="destination"/> is too small.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static bool TryWriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -313,6 +357,10 @@ public static partial class BeMarkdown
       return TryWriteContextualHtmlUtf8(markdown.AsSpan(), destination, out bytesWritten, parserOptions, renderOptions, data);
    }
 
+   /// <summary>
+   /// Attempts to render Markdown with custom typed context data directly as UTF-8 HTML bytes into <paramref name="destination"/>.
+   /// Returns <see langword="false"/> if <paramref name="destination"/> is too small.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static bool TryWriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -331,6 +379,10 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Attempts to render a Markdown character span with custom typed context data directly as UTF-8 HTML bytes into <paramref name="destination"/>.
+   /// Returns <see langword="false"/> if <paramref name="destination"/> is too small.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static bool TryWriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -349,6 +401,10 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Attempts to render a Markdown character span with custom typed context data directly as UTF-8 HTML bytes into <paramref name="destination"/>.
+   /// Returns <see langword="false"/> if <paramref name="destination"/> is too small.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static bool TryWriteContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -422,6 +478,10 @@ public static partial class BeMarkdown
       return ToHtmlUtf8(markdown, options.ParserOptions, options.RenderOptions);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and returns the rendered HTML encoded directly as a UTF-8 byte array
+   /// without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static byte[] ToContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -432,6 +492,10 @@ public static partial class BeMarkdown
       return ToContextualHtmlUtf8(markdown.AsSpan(), parserOptions, renderOptions, data);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and returns the rendered HTML encoded directly as a UTF-8 byte array
+   /// without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static byte[] ToContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -442,6 +506,10 @@ public static partial class BeMarkdown
       return ToContextualHtmlUtf8(markdown.AsSpan(), options.ParserOptions, options.RenderOptions, data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and returns the rendered HTML encoded directly as a UTF-8 byte array
+   /// without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static byte[] ToContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -456,6 +524,10 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and returns the rendered HTML encoded directly as a UTF-8 byte array
+   /// without allocating an intermediate HTML <see cref="string"/>.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static byte[] ToContextualHtmlUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -610,6 +682,11 @@ public static partial class BeMarkdown
          options.PlainRenderOptions ?? RenderOptions.PlainDefaultShared);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and writes the rendered plain text directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -621,6 +698,11 @@ public static partial class BeMarkdown
       return WriteContextualPlainTextUtf8(markdown.AsSpan(), destination, parserOptions, renderOptions, data);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and writes the rendered plain text directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -637,6 +719,11 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and writes the rendered plain text directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -653,6 +740,11 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and writes the rendered plain text directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -669,6 +761,11 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and writes the rendered plain text directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -680,6 +777,11 @@ public static partial class BeMarkdown
       return WriteContextualPlainTextUtf8(markdown.AsSpan(), destination, parserOptions, renderOptions, data);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and writes the rendered plain text directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -696,6 +798,11 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and writes the rendered plain text directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -712,6 +819,11 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and writes the rendered plain text directly as UTF-8 bytes
+   /// to <paramref name="destination"/> without allocating an intermediate <see cref="string"/>.
+   /// </summary>
+   /// <returns>The total number of UTF-8 bytes written.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static int WriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -803,6 +915,10 @@ public static partial class BeMarkdown
          options.PlainRenderOptions ?? RenderOptions.PlainDefaultShared);
    }
 
+   /// <summary>
+   /// Attempts to render Markdown with custom typed context data directly as UTF-8 plain text bytes into <paramref name="destination"/>.
+   /// Returns <see langword="false"/> if <paramref name="destination"/> is too small.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static bool TryWriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -815,6 +931,10 @@ public static partial class BeMarkdown
       return TryWriteContextualPlainTextUtf8(markdown.AsSpan(), destination, out bytesWritten, parserOptions, renderOptions, data);
    }
 
+   /// <summary>
+   /// Attempts to render Markdown with custom typed context data directly as UTF-8 plain text bytes into <paramref name="destination"/>.
+   /// Returns <see langword="false"/> if <paramref name="destination"/> is too small.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static bool TryWriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -833,6 +953,10 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Attempts to render a Markdown character span with custom typed context data directly as UTF-8 plain text bytes into <paramref name="destination"/>.
+   /// Returns <see langword="false"/> if <paramref name="destination"/> is too small.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static bool TryWriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -851,6 +975,10 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Attempts to render a Markdown character span with custom typed context data directly as UTF-8 plain text bytes into <paramref name="destination"/>.
+   /// Returns <see langword="false"/> if <paramref name="destination"/> is too small.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static bool TryWriteContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -930,6 +1058,10 @@ public static partial class BeMarkdown
          options.PlainRenderOptions ?? RenderOptions.PlainDefaultShared);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and returns the rendered plain text encoded directly as a UTF-8 byte array
+   /// without allocating an intermediate <see cref="string"/>.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static byte[] ToContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -940,6 +1072,10 @@ public static partial class BeMarkdown
       return ToContextualPlainTextUtf8(markdown.AsSpan(), parserOptions, renderOptions, data);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and returns the rendered plain text encoded directly as a UTF-8 byte array
+   /// without allocating an intermediate <see cref="string"/>.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static byte[] ToContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -954,6 +1090,10 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and returns the rendered plain text encoded directly as a UTF-8 byte array
+   /// without allocating an intermediate <see cref="string"/>.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static byte[] ToContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -968,6 +1108,10 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and returns the rendered plain text encoded directly as a UTF-8 byte array
+   /// without allocating an intermediate <see cref="string"/>.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static byte[] ToContextualPlainTextUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -1004,6 +1148,10 @@ public static partial class BeMarkdown
       return ParseContextualUtf8<object>(markdown, options);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and returns the rendered HTML as UTF-8 bytes
+   /// alongside the populated <see cref="MarkdownContext{TData}"/>.
+   /// </summary>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static MarkdownUtf8Result<TContext> ParseContextualUtf8<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -1013,6 +1161,10 @@ public static partial class BeMarkdown
       return ParseContextualUtf8(markdown.AsSpan(), options, data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and returns the rendered HTML as UTF-8 bytes
+   /// alongside the populated <see cref="MarkdownContext{TData}"/>.
+   /// </summary>
    public static MarkdownUtf8Result<TContext> ParseContextualUtf8<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
       MarkdownOptions? options = null,

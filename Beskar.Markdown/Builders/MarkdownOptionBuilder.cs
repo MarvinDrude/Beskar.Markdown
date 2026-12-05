@@ -8,6 +8,10 @@ using Beskar.Markdown.Rendering.Interfaces;
 
 namespace Beskar.Markdown.Builders;
 
+/// <summary>
+/// Fluent builder for constructing immutable <see cref="MarkdownOptions"/> configurations,
+/// combining parser settings, HTML/plain-text render settings, opt-in built-in extensions, and custom <see cref="IMarkdownExtension"/>s.
+/// </summary>
 public sealed class MarkdownOptionBuilder
 {
    private readonly List<IMarkdownExtension> _extensions = [];
@@ -41,30 +45,53 @@ public sealed class MarkdownOptionBuilder
    {
    }
 
+   /// <summary>
+   /// Sets the maximum nested block depth allowed during parsing (valid range: 2–32, default: 16).
+   /// </summary>
+   /// <param name="maxBlockDepth">Maximum nesting depth for container blocks such as blockquotes and lists.</param>
    public MarkdownOptionBuilder WithMaxBlockDepth(int maxBlockDepth)
    {
       _maxBlockDepth = maxBlockDepth;
       return this;
    }
 
+   /// <summary>
+   /// Sets the maximum recursion depth when expanding nested Markdown template variables (valid range: 1–32, default: 8).
+   /// </summary>
+   /// <param name="maxVariableDepth">Maximum recursive expansion depth for <c>{{var:md}}</c> variables.</param>
    public MarkdownOptionBuilder WithMaxVariableDepth(int maxVariableDepth)
    {
       _maxVariableDepth = maxVariableDepth;
       return this;
    }
 
+   /// <summary>
+   /// Enables or disables YAML-style frontmatter parsing (<c>--- ... ---</c>) at the start of the document.
+   /// Parsed key-value pairs are populated on <see cref="MarkdownContext{TData}.FrontMatter"/>.
+   /// </summary>
+   /// <param name="enable"><see langword="true"/> to parse frontmatter; otherwise <see langword="false"/>.</param>
    public MarkdownOptionBuilder WithFrontMatter(bool enable = true)
    {
       _parseFrontMatter = enable;
       return this;
    }
 
+   /// <summary>
+   /// Registers a post-render HTML sanitization callback invoked with the rendered HTML buffer before returning or encoding.
+   /// Only applies to HTML rendering (does not affect plain-text rendering).
+   /// </summary>
+   /// <param name="sanitizerFunc">Callback receiving the rendered HTML span and returning the sanitized HTML string.</param>
    public MarkdownOptionBuilder WithSanitizer(Func<ReadOnlySpan<char>, string> sanitizerFunc)
    {
       _sanitizerFunc = sanitizerFunc;
       return this;
    }
 
+   /// <summary>
+   /// Controls whether single soft line breaks inside paragraphs are preserved as <c>\n</c> (<see langword="true"/>, default)
+   /// or collapsed into a single space (<see langword="false"/>). Ignored when <see cref="WithSoftBreakAsHardBreak"/> is enabled.
+   /// </summary>
+   /// <param name="preserveSoftBreaks"><see langword="true"/> to emit <c>\n</c> for soft breaks; <see langword="false"/> to emit a space.</param>
    public MarkdownOptionBuilder WithPreserveSoftBreaks(bool preserveSoftBreaks)
    {
       _preserveSoftBreaks = preserveSoftBreaks;
@@ -188,41 +215,71 @@ public sealed class MarkdownOptionBuilder
       return this;
    }
 
+   /// <summary>
+   /// Controls whether trailing newlines are emitted after rendered block elements (default: <see langword="true"/>).
+   /// </summary>
+   /// <param name="addBlockNewLines"><see langword="true"/> to emit trailing newlines after blocks; otherwise <see langword="false"/>.</param>
    public MarkdownOptionBuilder WithAddBlockNewLines(bool addBlockNewLines)
    {
       _addBlockNewLines = addBlockNewLines;
       return this;
    }
 
+   /// <summary>
+   /// Enables or disables automatic <c>id</c> slug generation on rendered headings and populates
+   /// <see cref="MarkdownContext{TData}.Headers"/> and <see cref="MarkdownContext{TData}.SlugToPlainText"/>.
+   /// </summary>
+   /// <param name="enable"><see langword="true"/> to generate unique header slugs; otherwise <see langword="false"/>.</param>
    public MarkdownOptionBuilder WithSluggableHeaders(bool enable = true)
    {
       _enableSluggableHeaders = enable;
       return this;
    }
 
+   /// <summary>
+   /// Enables or disables template variable parsing and rendering (<c>{{name}}</c>, <c>{{name:md}}</c>, and <c>{{name::html}}</c>).
+   /// </summary>
+   /// <param name="enable"><see langword="true"/> to enable template variables; otherwise <see langword="false"/>.</param>
    public MarkdownOptionBuilder WithVariables(bool enable = true)
    {
       _enableVariables = enable;
       return this;
    }
 
+   /// <summary>
+   /// Registers a custom <see cref="ICodeBlockRenderer"/> to intercept fenced and indented code block HTML rendering
+   /// (for example, for server-side syntax highlighting or Mermaid diagram wrappers).
+   /// </summary>
+   /// <param name="codeBlockRenderer">The custom code block renderer implementation.</param>
    public MarkdownOptionBuilder WithCodeBlockRenderer(ICodeBlockRenderer codeBlockRenderer)
    {
       _codeBlockRenderer = codeBlockRenderer;
       return this;
    }
 
+   /// <summary>
+   /// Registers a custom <see cref="IMarkdownExtension"/> supplying additional block/inline parsers and node renderers.
+   /// </summary>
+   /// <param name="extension">The extension to add.</param>
    public MarkdownOptionBuilder WithExtension(IMarkdownExtension extension)
    {
       return WithExtensions(extension);
    }
 
+   /// <summary>
+   /// Registers one or more custom <see cref="IMarkdownExtension"/> instances supplying additional parsers and renderers.
+   /// </summary>
+   /// <param name="extensions">The extensions to add.</param>
    public MarkdownOptionBuilder WithExtensions(params ReadOnlySpan<IMarkdownExtension> extensions)
    {
       _extensions.AddRange(extensions);
       return this;
    }
 
+   /// <summary>
+   /// Builds a reusable <see cref="MarkdownOptions"/> instance containing the configured parser, HTML render, and plain-text render options.
+   /// </summary>
+   /// <returns>A configured <see cref="MarkdownOptions"/> instance safe to cache and reuse across threads.</returns>
    public MarkdownOptions Build()
    {
       var baseParserDefaults = _enableVariables

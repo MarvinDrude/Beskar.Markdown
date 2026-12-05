@@ -8,13 +8,27 @@ using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown;
 
+/// <summary>
+/// Primary entry point for parsing and rendering Markdown into HTML, plain text, or direct UTF-8 byte outputs.
+/// </summary>
 public static partial class BeMarkdown
 {
+   /// <summary>
+   /// Starting numeric identifier reserved for custom user-defined <see cref="NodeType"/> values in extensions.
+   /// Custom node type IDs should be greater than or equal to this offset to avoid colliding with built-in nodes.
+   /// </summary>
    public const int BuiltInNodeTypeValueOffset = (int)NodeType.FootnoteReference + 1;
 
    [ThreadStatic]
    private static MarkdownContext<object>? _tScratchContext;
 
+   /// <summary>
+   /// Parses Markdown and renders it as an HTML string.
+   /// </summary>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="parserOptions">Optional parser options; defaults to <see cref="ParserOptions.Default"/>.</param>
+   /// <param name="renderOptions">Optional HTML render options; defaults to <see cref="RenderOptions.HtmlDefault"/>.</param>
+   /// <returns>The rendered HTML string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToHtml(
       [StringSyntax("Markdown")] string markdown,
@@ -24,6 +38,12 @@ public static partial class BeMarkdown
       return ToHtml(markdown.AsSpan(), parserOptions, renderOptions);
    }
 
+   /// <summary>
+   /// Parses Markdown and renders it as an HTML string using the specified <see cref="MarkdownOptions"/>.
+   /// </summary>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="options">Combined parser and renderer options built via <see cref="MarkdownOptionBuilder"/>.</param>
+   /// <returns>The rendered HTML string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToHtml(
       [StringSyntax("Markdown")] string markdown,
@@ -32,6 +52,13 @@ public static partial class BeMarkdown
       return ToHtml(markdown.AsSpan(), options);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span and renders it as an HTML string.
+   /// </summary>
+   /// <param name="markdown">The Markdown input span.</param>
+   /// <param name="parserOptions">Optional parser options; defaults to <see cref="ParserOptions.Default"/>.</param>
+   /// <param name="renderOptions">Optional HTML render options; defaults to <see cref="RenderOptions.HtmlDefault"/>.</param>
+   /// <returns>The rendered HTML string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToHtml(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -44,6 +71,12 @@ public static partial class BeMarkdown
          renderOptions ?? RenderOptions.HtmlDefaultShared);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span and renders it as an HTML string using the specified <see cref="MarkdownOptions"/>.
+   /// </summary>
+   /// <param name="markdown">The Markdown input span.</param>
+   /// <param name="options">Combined parser and renderer options built via <see cref="MarkdownOptionBuilder"/>.</param>
+   /// <returns>The rendered HTML string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToHtml(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -52,6 +85,15 @@ public static partial class BeMarkdown
       return ToHtml(markdown, options.ParserOptions, options.RenderOptions);
    }
 
+   /// <summary>
+   /// Parses Markdown and renders it as an HTML string with custom typed context data (for example, template variables or extension state).
+   /// </summary>
+   /// <typeparam name="TContext">Type of custom context data attached to <see cref="MarkdownContext{TData}.Data"/>.</typeparam>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="parserOptions">Optional parser options; defaults to <see cref="ParserOptions.Default"/>.</param>
+   /// <param name="renderOptions">Optional HTML render options; defaults to <see cref="RenderOptions.HtmlDefault"/>.</param>
+   /// <param name="data">Optional context payload accessible to custom renderers and template variables.</param>
+   /// <returns>The rendered HTML string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToContextualHtml<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -62,6 +104,14 @@ public static partial class BeMarkdown
       return ToContextualHtml(markdown.AsSpan(), parserOptions, renderOptions, data);
    }
 
+   /// <summary>
+   /// Parses Markdown and renders it as an HTML string with custom typed context data using the specified <see cref="MarkdownOptions"/>.
+   /// </summary>
+   /// <typeparam name="TContext">Type of custom context data attached to <see cref="MarkdownContext{TData}.Data"/>.</typeparam>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="options">Combined parser and renderer options built via <see cref="MarkdownOptionBuilder"/>.</param>
+   /// <param name="data">Optional context payload accessible to custom renderers and template variables.</param>
+   /// <returns>The rendered HTML string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToContextualHtml<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -71,6 +121,15 @@ public static partial class BeMarkdown
       return ToContextualHtml(markdown.AsSpan(), options.ParserOptions, options.RenderOptions, data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span and renders it as an HTML string with custom typed context data.
+   /// </summary>
+   /// <typeparam name="TContext">Type of custom context data attached to <see cref="MarkdownContext{TData}.Data"/>.</typeparam>
+   /// <param name="markdown">The Markdown input span.</param>
+   /// <param name="parserOptions">Optional parser options; defaults to <see cref="ParserOptions.Default"/>.</param>
+   /// <param name="renderOptions">Optional HTML render options; defaults to <see cref="RenderOptions.HtmlDefault"/>.</param>
+   /// <param name="data">Optional context payload accessible to custom renderers and template variables.</param>
+   /// <returns>The rendered HTML string.</returns>
    public static string ToContextualHtml<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
       ParserOptions? parserOptions = null,
@@ -84,6 +143,13 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses Markdown and renders it as plain text with Markdown syntax stripped.
+   /// </summary>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="parserOptions">Optional parser options; defaults to <see cref="ParserOptions.Default"/>.</param>
+   /// <param name="renderOptions">Optional plain-text render options; defaults to <see cref="RenderOptions.PlainDefault"/>.</param>
+   /// <returns>The rendered plain-text string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToPlainText(
       [StringSyntax("Markdown")] string markdown,
@@ -93,6 +159,12 @@ public static partial class BeMarkdown
       return ToPlainText(markdown.AsSpan(), parserOptions, renderOptions);
    }
 
+   /// <summary>
+   /// Parses Markdown and renders it as plain text using the specified <see cref="MarkdownOptions"/>.
+   /// </summary>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="options">Combined parser and renderer options built via <see cref="MarkdownOptionBuilder"/>.</param>
+   /// <returns>The rendered plain-text string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToPlainText(
       [StringSyntax("Markdown")] string markdown,
@@ -101,6 +173,13 @@ public static partial class BeMarkdown
       return ToPlainText(markdown.AsSpan(), options);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span and renders it as plain text with Markdown syntax stripped.
+   /// </summary>
+   /// <param name="markdown">The Markdown input span.</param>
+   /// <param name="parserOptions">Optional parser options; defaults to <see cref="ParserOptions.Default"/>.</param>
+   /// <param name="renderOptions">Optional plain-text render options; defaults to <see cref="RenderOptions.PlainDefault"/>.</param>
+   /// <returns>The rendered plain-text string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToPlainText(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -113,6 +192,12 @@ public static partial class BeMarkdown
          renderOptions ?? RenderOptions.PlainDefaultShared);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span and renders it as plain text using the specified <see cref="MarkdownOptions"/>.
+   /// </summary>
+   /// <param name="markdown">The Markdown input span.</param>
+   /// <param name="options">Combined parser and renderer options built via <see cref="MarkdownOptionBuilder"/>.</param>
+   /// <returns>The rendered plain-text string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToPlainText(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -124,6 +209,15 @@ public static partial class BeMarkdown
          options.PlainRenderOptions ?? RenderOptions.PlainDefaultShared);
    }
 
+   /// <summary>
+   /// Parses Markdown and renders it as plain text with custom typed context data.
+   /// </summary>
+   /// <typeparam name="TContext">Type of custom context data attached to <see cref="MarkdownContext{TData}.Data"/>.</typeparam>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="parserOptions">Optional parser options; defaults to <see cref="ParserOptions.Default"/>.</param>
+   /// <param name="renderOptions">Optional plain-text render options; defaults to <see cref="RenderOptions.PlainDefault"/>.</param>
+   /// <param name="data">Optional context payload accessible to custom renderers and template variables.</param>
+   /// <returns>The rendered plain-text string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToContextualPlainText<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -134,6 +228,14 @@ public static partial class BeMarkdown
       return ToContextualPlainText(markdown.AsSpan(), parserOptions, renderOptions, data);
    }
 
+   /// <summary>
+   /// Parses Markdown and renders it as plain text with custom typed context data using the specified <see cref="MarkdownOptions"/>.
+   /// </summary>
+   /// <typeparam name="TContext">Type of custom context data attached to <see cref="MarkdownContext{TData}.Data"/>.</typeparam>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="options">Combined parser and renderer options built via <see cref="MarkdownOptionBuilder"/>.</param>
+   /// <param name="data">Optional context payload accessible to custom renderers and template variables.</param>
+   /// <returns>The rendered plain-text string.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static string ToContextualPlainText<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -147,6 +249,15 @@ public static partial class BeMarkdown
          data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span and renders it as plain text with custom typed context data.
+   /// </summary>
+   /// <typeparam name="TContext">Type of custom context data attached to <see cref="MarkdownContext{TData}.Data"/>.</typeparam>
+   /// <param name="markdown">The Markdown input span.</param>
+   /// <param name="parserOptions">Optional parser options; defaults to <see cref="ParserOptions.Default"/>.</param>
+   /// <param name="renderOptions">Optional plain-text render options; defaults to <see cref="RenderOptions.PlainDefault"/>.</param>
+   /// <param name="data">Optional context payload accessible to custom renderers and template variables.</param>
+   /// <returns>The rendered plain-text string.</returns>
    public static string ToContextualPlainText<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
       ParserOptions? parserOptions = null,
@@ -203,6 +314,13 @@ public static partial class BeMarkdown
       }
    }
 
+   /// <summary>
+   /// Parses the Markdown AST once and returns rendered HTML, plain text, and the populated <see cref="MarkdownContext{TData}"/>
+   /// (including frontmatter, heading metadata, and footnotes).
+   /// </summary>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="options">Optional combined parser and renderer options.</param>
+   /// <returns>A <see cref="MarkdownFullResult{TData}"/> containing HTML, plain text, and parsed context metadata.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static MarkdownFullResult<object> ParseFull(
       [StringSyntax("Markdown")] string markdown,
@@ -211,6 +329,12 @@ public static partial class BeMarkdown
       return ParseFullContextual<object>(markdown.AsSpan(), options);
    }
 
+   /// <summary>
+   /// Parses the Markdown AST once from a character span and returns rendered HTML, plain text, and the populated <see cref="MarkdownContext{TData}"/>.
+   /// </summary>
+   /// <param name="markdown">The Markdown input span.</param>
+   /// <param name="options">Optional combined parser and renderer options.</param>
+   /// <returns>A <see cref="MarkdownFullResult{TData}"/> containing HTML, plain text, and parsed context metadata.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static MarkdownFullResult<object> ParseFull(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -219,6 +343,14 @@ public static partial class BeMarkdown
       return ParseFullContextual<object>(markdown, options);
    }
 
+   /// <summary>
+   /// Parses the Markdown AST once with custom typed context data and returns rendered HTML, plain text, and the populated <see cref="MarkdownContext{TData}"/>.
+   /// </summary>
+   /// <typeparam name="TContext">Type of custom context data attached to <see cref="MarkdownContext{TData}.Data"/>.</typeparam>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="options">Optional combined parser and renderer options.</param>
+   /// <param name="data">Optional context payload accessible to custom renderers and template variables.</param>
+   /// <returns>A <see cref="MarkdownFullResult{TData}"/> containing HTML, plain text, and parsed context metadata.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static MarkdownFullResult<TContext> ParseFullContextual<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -228,6 +360,14 @@ public static partial class BeMarkdown
       return ParseFullContextual(markdown.AsSpan(), options, data);
    }
 
+   /// <summary>
+   /// Parses the Markdown AST once from a character span with custom typed context data and returns rendered HTML, plain text, and the populated <see cref="MarkdownContext{TData}"/>.
+   /// </summary>
+   /// <typeparam name="TContext">Type of custom context data attached to <see cref="MarkdownContext{TData}.Data"/>.</typeparam>
+   /// <param name="markdown">The Markdown input span.</param>
+   /// <param name="options">Optional combined parser and renderer options.</param>
+   /// <param name="data">Optional context payload accessible to custom renderers and template variables.</param>
+   /// <returns>A <see cref="MarkdownFullResult{TData}"/> containing HTML, plain text, and parsed context metadata.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static MarkdownFullResult<TContext> ParseFullContextual<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -265,6 +405,13 @@ public static partial class BeMarkdown
       return cloned;
    }
 
+   /// <summary>
+   /// Parses Markdown and returns the rendered HTML alongside the populated <see cref="MarkdownContext{TData}"/>
+   /// (such as frontmatter, sluggable headers, and ordered footnotes).
+   /// </summary>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="options">Optional combined parser and renderer options.</param>
+   /// <returns>A <see cref="MarkdownResult{TData}"/> containing rendered HTML and parsed context metadata.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static MarkdownResult<object> Parse(
       [StringSyntax("Markdown")] string markdown,
@@ -273,6 +420,12 @@ public static partial class BeMarkdown
       return ParseContextual<object>(markdown.AsSpan(), options);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span and returns the rendered HTML alongside the populated <see cref="MarkdownContext{TData}"/>.
+   /// </summary>
+   /// <param name="markdown">The Markdown input span.</param>
+   /// <param name="options">Optional combined parser and renderer options.</param>
+   /// <returns>A <see cref="MarkdownResult{TData}"/> containing rendered HTML and parsed context metadata.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static MarkdownResult<object> Parse(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
@@ -281,6 +434,14 @@ public static partial class BeMarkdown
       return ParseContextual<object>(markdown, options);
    }
 
+   /// <summary>
+   /// Parses Markdown with custom typed context data and returns the rendered HTML alongside the populated <see cref="MarkdownContext{TData}"/>.
+   /// </summary>
+   /// <typeparam name="TContext">Type of custom context data attached to <see cref="MarkdownContext{TData}.Data"/>.</typeparam>
+   /// <param name="markdown">The Markdown input text.</param>
+   /// <param name="options">Optional combined parser and renderer options.</param>
+   /// <param name="data">Optional context payload accessible to custom renderers and template variables.</param>
+   /// <returns>A <see cref="MarkdownResult{TData}"/> containing rendered HTML and parsed context metadata.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public static MarkdownResult<TContext> ParseContextual<TContext>(
       [StringSyntax("Markdown")] string markdown,
@@ -290,6 +451,14 @@ public static partial class BeMarkdown
       return ParseContextual(markdown.AsSpan(), options, data);
    }
 
+   /// <summary>
+   /// Parses a Markdown character span with custom typed context data and returns the rendered HTML alongside the populated <see cref="MarkdownContext{TData}"/>.
+   /// </summary>
+   /// <typeparam name="TContext">Type of custom context data attached to <see cref="MarkdownContext{TData}.Data"/>.</typeparam>
+   /// <param name="markdown">The Markdown input span.</param>
+   /// <param name="options">Optional combined parser and renderer options.</param>
+   /// <param name="data">Optional context payload accessible to custom renderers and template variables.</param>
+   /// <returns>A <see cref="MarkdownResult{TData}"/> containing rendered HTML and parsed context metadata.</returns>
    public static MarkdownResult<TContext> ParseContextual<TContext>(
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
       MarkdownOptions? options = null,
