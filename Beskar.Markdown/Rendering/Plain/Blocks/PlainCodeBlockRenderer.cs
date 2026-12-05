@@ -1,8 +1,6 @@
-using Beskar.Markdown.Extensions;
-using Beskar.Markdown.Parsing;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Rendering.Common;
 using Beskar.Markdown.Rendering.Interfaces;
-using Beskar.Memory.Buffers;
 using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Rendering.Plain.Blocks;
@@ -13,124 +11,27 @@ public sealed class PlainCodeBlockRenderer : INodeRenderer
 
    public void Render<TData>(
       MarkdownContext<TData> context,
-      ReadOnlySpan<char> rawText, 
-      ref TextWriterIndentSlim writer, 
-      in MarkdownNode current, 
+      ReadOnlySpan<char> rawText,
+      ref TextWriterIndentSlim writer,
+      in MarkdownNode current,
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
-      var span = current.TextSpan;
-      var text = span.Slice(rawText);
-      var language = current is { CodeLangSpanStart: > -1, CodeLangSpanLength: > 0 }
+      var language = current is { CodeLangSpanStart: >= 0, CodeLangSpanLength: > 0 }
          ? rawText.Slice(current.CodeLangSpanStart, current.CodeLangSpanLength)
          : [];
 
-      if (options.CodeBlockRenderer is not null)
+      if (CodeBlockRenderHelper.TryRenderFencedWithCustomRenderer(
+             context, rawText, ref writer, in current, nodes, options, language))
       {
-         if (current.CodeBlockIndent <= 0)
-         {
-            if (options.CodeBlockRenderer.TryRender(context, ref writer, text, language))
-            {
-               return;
-            }
-         }
-         else
-         {
-            using var buffer = new BufferWriter<char>(text.Length);
-            var lineIterator = new LineIterator(text);
-            
-            while (lineIterator.TryMoveNext(context, out var line))
-            {
-               var lineSpan = line.RawLine;
-               var spacesRemoved = 0;
-               var charIndex = 0;
-               var indentToRemove = current.CodeBlockIndent;
-
-               for (; charIndex < lineSpan.Length && spacesRemoved < indentToRemove; charIndex++)
-               {
-                  var c = lineSpan[charIndex];
-                  if (c == ' ') spacesRemoved++;
-                  else if (c == '\t') spacesRemoved += 4;
-                  else break;
-               }
-
-               if (spacesRemoved > indentToRemove)
-               {
-                  for (var i = 0; i < spacesRemoved - indentToRemove; i++) buffer.Write([' ']);
-               }
-
-               if (charIndex < lineSpan.Length)
-               {
-                  buffer.Write(lineSpan[charIndex..]);
-               }
-               buffer.Write(['\n']);
-            }
-
-            if (options.CodeBlockRenderer.TryRender(context, ref writer, buffer.WrittenSpan, language))
-            {
-               return;
-            }
-         }
+         return;
       }
 
-      if (current.CodeBlockIndent <= 0)
-      {
-         writer.Write(text);
-         if (!text.IsEmpty
-             && span.Start + span.Length < rawText.Length
-             && rawText[span.Start + span.Length] is '\r' or '\n'
-             && text[^1] is not ('\r' or '\n'))
-         {
-            writer.WriteLine();
-         }
-      }
-      else
-      {
-         // move line by line to cut off the initial indent
-         var lineIterator = new LineIterator(text);
-         while (lineIterator.TryMoveNext(context, out var line))
-         {
-            var lineSpan = line.RawLine;
-            
-            var spacesRemoved = 0;
-            var charIndex = 0;
-            var indentToRemove = current.CodeBlockIndent;
+      var beforeLen = writer.WrittenSpan.Length;
+      CodeBlockRenderHelper.WriteFencedContent(rawText, ref writer, in current, nodes, htmlEncode: false);
 
-            for (; charIndex < lineSpan.Length && spacesRemoved < indentToRemove; charIndex++)
-            {
-               var c = lineSpan[charIndex];
-               if (c == ' ')
-               {
-                  spacesRemoved++;
-               }
-               else if (c == '\t')
-               {
-                  spacesRemoved += 4;
-               }
-               else
-               {
-                  break;
-               }
-            }
-
-            if (spacesRemoved > indentToRemove)
-            {
-               var remainingSpaces = spacesRemoved - indentToRemove;
-               for (var i = 0; i < remainingSpaces; i++)
-               {
-                  writer.Write(" ");
-               }
-            }
-
-            if (charIndex < lineSpan.Length)
-            {
-               writer.Write(lineSpan[charIndex..]);
-               writer.WriteLine();
-            }
-         }
-      }
-
-      if (options.AddBlockNewLines && (text.IsEmpty || text[^1] is not ('\r' or '\n')))
+      var written = writer.WrittenSpan[beforeLen..];
+      if (options.AddBlockNewLines && (written.IsEmpty || written[^1] is not ('\r' or '\n')))
       {
          writer.WriteLine();
       }

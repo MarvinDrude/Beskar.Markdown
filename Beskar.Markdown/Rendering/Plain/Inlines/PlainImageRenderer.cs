@@ -1,7 +1,6 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
 using Beskar.Markdown.Rendering.Interfaces;
-using Beskar.Memory.Buffers;
 using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Rendering.Plain.Inlines;
@@ -12,9 +11,9 @@ public sealed class PlainImageRenderer : INodeRenderer
 
    public void Render<TData>(
       MarkdownContext<TData> context,
-      ReadOnlySpan<char> rawText, 
-      ref TextWriterIndentSlim writer, 
-      in MarkdownNode current, 
+      ReadOnlySpan<char> rawText,
+      ref TextWriterIndentSlim writer,
+      in MarkdownNode current,
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
@@ -31,17 +30,20 @@ public sealed class PlainImageRenderer : INodeRenderer
    {
       while (childIndex != -1)
       {
-         var child = nodes[childIndex];
+         ref readonly var child = ref nodes[childIndex];
 
          switch (child.Type)
          {
             case NodeType.Text:
-            case NodeType.InlineHtml:
-            case NodeType.Autolink:
                writer.WriteHtmlDecoded(child.TextSpan.Slice(rawText));
                break;
+            case NodeType.Autolink:
+               writer.Write(child.TextSpan.Slice(rawText));
+               break;
+            case NodeType.InlineHtml:
+               break;
             case NodeType.InlineCode:
-               writer.WriteHtmlDecoded(child.TextSpan.Slice(rawText).Trim());
+               writer.Write(child.TextSpan.Slice(rawText));
                break;
             case NodeType.SoftBreak:
             case NodeType.LineBreak:

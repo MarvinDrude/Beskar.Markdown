@@ -1,7 +1,6 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
 using Beskar.Markdown.Rendering.Interfaces;
-using Beskar.Memory.Buffers;
 using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Rendering.Html.Blocks;
@@ -12,39 +11,37 @@ public sealed class HtmlListRenderer : INodeRenderer
 
    public void Render<TData>(
       MarkdownContext<TData> context,
-      ReadOnlySpan<char> rawText, 
-      ref TextWriterIndentSlim writer, 
-      in MarkdownNode current, 
+      ReadOnlySpan<char> rawText,
+      ref TextWriterIndentSlim writer,
+      in MarkdownNode current,
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
-      var type = current.ListMarker is '.' or ')' ? "ol" : "ul";
-      
-      writer.WriteInterpolated($"<{type}");
+      var isOrdered = current.ListMarker is '.' or ')';
 
-      if (type == "ol" && current.ListStartNumber != 1)
+      if (isOrdered && current.ListStartNumber != 1)
       {
-         writer.WriteInterpolated($" start=\"{current.ListStartNumber}\"");
-      }
-
-      if (options.AddBlockNewLines)
-      {
-         writer.WriteLine(">");
+         writer.WriteInterpolated($"<ol start=\"{current.ListStartNumber}\"");
+         if (options.AddBlockNewLines) writer.WriteLine(">");
+         else writer.Write(">");
       }
       else
       {
-         writer.Write(">");
+         var openTag = isOrdered ? "<ol>" : "<ul>";
+         if (options.AddBlockNewLines) writer.WriteLine(openTag);
+         else writer.Write(openTag);
       }
-      
+
       current.RenderChildren(context, rawText, nodes, ref writer, options);
-      
+
+      var closeTag = isOrdered ? "</ol>" : "</ul>";
       if (options.AddBlockNewLines)
       {
-         writer.WriteLineInterpolated($"</{type}>");
+         writer.WriteLine(closeTag);
       }
       else
       {
-         writer.WriteInterpolated($"</{type}>");
+         writer.Write(closeTag);
       }
    }
 }

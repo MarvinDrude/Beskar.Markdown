@@ -1,7 +1,6 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
 using Beskar.Markdown.Rendering.Interfaces;
-using Beskar.Memory.Buffers;
 using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Rendering.Html.Inlines;
@@ -12,9 +11,9 @@ public sealed class HtmlImageRenderer : INodeRenderer
 
    public void Render<TData>(
       MarkdownContext<TData> context,
-      ReadOnlySpan<char> rawText, 
-      ref TextWriterIndentSlim writer, 
-      in MarkdownNode current, 
+      ReadOnlySpan<char> rawText,
+      ref TextWriterIndentSlim writer,
+      in MarkdownNode current,
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
@@ -25,14 +24,15 @@ public sealed class HtmlImageRenderer : INodeRenderer
       WriteAltText(context, rawText, ref writer, current.FirstChildIndex, nodes, options);
       writer.Write("\" ");
 
-      if (current.LinkTitleOffset > 0)
+      if (current.LinkTitleStart >= 0 && current.LinkTitleLength > 0)
       {
-         var startIndex = current.LinkUrlStart + current.LinkUrlLength + current.LinkTitleOffset;
          writer.Write("title=\"");
-         writer.WriteHtmlDecodedAndEncoded(rawText.Slice(startIndex, current.LinkTitleLength), encodeApostrophe: false);
+         writer.WriteHtmlDecodedAndEncoded(
+            rawText.Slice(current.LinkTitleStart, current.LinkTitleLength),
+            encodeApostrophe: false);
          writer.Write("\" ");
       }
-      
+
       writer.Write("/>");
    }
 
@@ -46,17 +46,21 @@ public sealed class HtmlImageRenderer : INodeRenderer
    {
       while (childIndex != -1)
       {
-         var child = nodes[childIndex];
+         ref readonly var child = ref nodes[childIndex];
 
          switch (child.Type)
          {
             case NodeType.Text:
-            case NodeType.InlineHtml:
-            case NodeType.Autolink:
                writer.WriteHtmlDecodedAndEncoded(child.TextSpan.Slice(rawText), encodeApostrophe: false);
                break;
+            case NodeType.Autolink:
+               writer.WriteHtmlEncoded(child.TextSpan.Slice(rawText), encodeApostrophe: false);
+               break;
+            case NodeType.InlineHtml:
+               // CommonMark §6.4: Raw HTML tags are stripped from image alt attributes
+               break;
             case NodeType.InlineCode:
-               writer.WriteHtmlDecodedAndEncoded(child.TextSpan.Slice(rawText).Trim(), encodeApostrophe: false);
+               WriteCodeAltText(ref writer, child.TextSpan.Slice(rawText));
                break;
             case NodeType.SoftBreak:
             case NodeType.LineBreak:
@@ -68,6 +72,29 @@ public sealed class HtmlImageRenderer : INodeRenderer
          }
 
          childIndex = child.NextSiblingIndex;
+      }
+   }
+
+   private static void WriteCodeAltText(ref TextWriterIndentSlim writer, ReadOnlySpan<char> span)
+   {
+      var i = 0;
+      while (i < span.Length)
+      {
+         var nl = span[i..].IndexOfAny('\n', '\r');
+         if (nl == -1)
+         {
+            writer.WriteHtmlEncoded(span[i..], encodeApostrophe: false);
+            return;
+         }
+
+         var abs = i + nl;
+         writer.WriteHtmlEncoded(span[i..abs], encodeApostrophe: false);
+         writer.Write(" ");
+         i = abs + 1;
+         if (i < span.Length && span[abs] == '\r' && span[i] == '\n')
+         {
+            i++;
+         }
       }
    }
 }
