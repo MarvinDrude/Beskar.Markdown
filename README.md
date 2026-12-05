@@ -111,6 +111,39 @@ Console.WriteLine(html);
     - Strikethrough
     - Images
 
+### Optional Built-In Extensions (Opt-In)
+All extensions below are **disabled by default** to keep standard CommonMark rendering as fast and allocation-free as possible, and can be enabled via `MarkdownOptionBuilder`:
+
+- **Blocks & Document**:
+    - **YAML Frontmatter** (`WithFrontMatter()`) — parses leading `--- ... ---` metadata into `Context.FrontMatter`
+    - **GitHub Alert / Callout Blocks** (`WithAlertBlocks()`) — renders `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and `[!CAUTION]` callouts
+    - **Footnotes** (`WithFootnotes()`) — parses `[^1]` references and `[^1]: ...` definitions (including multi-paragraph and nested blocks) with reading-order numbering and back-links
+    - **Template Variables** (`WithVariables()`) — expands block and inline `{{name}}`, `{{name:md}}`, and `{{name::html}}` placeholders
+- **Inlines & Rendering**:
+    - **GFM Bare Autolinks** (`WithAutoLinks()`) — automatically links bare `http://`, `https://`, `www.`, and email addresses per GFM §6.5
+    - **Soft Breaks as Hard `<br />`** (`WithSoftBreakAsHardBreak()`) — renders single newlines inside paragraphs as `<br />`
+    - **Sluggable Headers** (`WithSluggableHeaders()`) — generates unique heading `id` attributes and populates `Context.Headers`
+    - **Code Block Interception** (`WithCodeBlockRenderer(...)`) — intercepts fenced and indented code blocks for custom syntax highlighting or diagram wrappers
+- **Safe HTML & Link Controls**:
+    - **Safe Mode Preset** (`WithSafeMode()`) — enables `WithDisableHtml()`, `WithSafeUrlFilter()`, and `rel="noopener noreferrer"` on external links in one call
+    - **Disable Raw HTML** (`WithDisableHtml()`) — escapes raw HTML blocks, inline HTML, and raw HTML variables
+    - **GFM Tagfilter** (`WithGfmTagFilter()`) — escapes the 9 GFM §6.11 disallowed HTML tags (`<script>`, `<iframe>`, `<style>`, `<textarea>`, `<title>`, `<xmp>`, `<noembed>`, `<noframes>`, `<plaintext>`) while keeping safe HTML
+    - **Safe URL Filter** (`WithSafeUrlFilter()`) — blocks dangerous URL schemes (`javascript:`, `vbscript:`, `file:`, non-raster `data:`) in links, images, and autolinks
+    - **External Link Attributes** (`WithExternalLinkAttributes(rel, openInNewTab)`) — emits `rel="..."` and/or `target="_blank"` on external links
+    - **Base URL & URL Rewriting** (`WithBaseUrl(...)`, `WithLinkRewriter(...)`) — resolves relative URLs or rewrites rendered link and image URLs
+
+```csharp
+var options = MarkdownOptionBuilder.Create()
+    .WithSafeMode()
+    .WithAutoLinks()
+    .WithAlertBlocks()
+    .WithSoftBreakAsHardBreak()
+    .WithFootnotes()
+    .Build();
+
+string html = BeMarkdown.ToHtml(markdown, options);
+```
+
 ## Direct UTF-8 Output
 
 When writing directly to HTTP responses (`HttpResponse.BodyWriter` / `PipeWriter`), streams, or pooled byte buffers, you can skip allocating an intermediate UTF-16 `string` completely. All UTF-8 methods work identically to `ToHtml` / `ToPlainText` and support custom extensions, code block interceptors, sanitizers, frontmatter, sluggable headers, and template variables.
