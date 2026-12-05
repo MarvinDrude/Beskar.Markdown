@@ -41,5 +41,3 @@ public sealed class MarkdownContext<TData>
       VariableDepth = 0;
    }
 }
-
-public record HeaderInfo(string Slug, string PlainText, int Level);
