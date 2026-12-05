@@ -1,37 +1,55 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
 using Beskar.Markdown.Utils;
-using Beskar.Memory.Buffers;
 using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Parsing;
 
 [StructLayout(LayoutKind.Auto)]
-public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) 
-   : IDisposable
+public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
 {
    private readonly ReadOnlySpan<char> _rawText = rawText;
    private BufferWriter<Delimiter> _delimiters;
-   
-   private bool _hasDelimiterBuffer;
+   private BufferWriter<Bracket> _brackets;
 
-   private ushort _nestingLevel;
+   private bool _hasDelimiters;
+   private bool _hasBrackets;
 
-   public void Parse(ref BufferWriter<MarkdownNode> writer, 
-      MarkdownContext<TData> context, ParserOptions options)
+   private int _pendingParentIndex = -1;
+   private int _pendingTextStart;
+   private int _pendingTextLength;
+
+   private uint _failedBacktickMask;
+
+   internal readonly int DelimiterCount => _hasDelimiters ? _delimiters.Position : 0;
+   internal readonly int BracketCount => _hasBrackets ? _brackets.Position : 0;
+
+   public static void ParseAll(
+      ReadOnlySpan<char> rawText,
+      ref MarkdownNodeArena arena,
+      MarkdownContext<TData> context,
+      ParserOptions options)
    {
-      // dont process new added nodes
-      var originalBlockCount = writer.WrittenSpan.Length;
+      using var parser = new InlineParser<TData>(rawText);
+      parser.Parse(ref arena, context, options);
+   }
+
+   public void Parse(
+      scoped ref MarkdownNodeArena arena,
+      MarkdownContext<TData> context,
+      ParserOptions options)
+   {
+      // Only iterate nodes that existed after block parsing
+      var originalBlockCount = arena.Count;
 
       for (var i = 0; i < originalBlockCount; i++)
       {
-         var type = writer.WrittenSpan[i].Type;
-
-         // We only process inlines inside leaf blocks
+         var type = arena.GetReadOnlyRef(i).Type;
          if (type is NodeType.Paragraph or NodeType.Header or NodeType.TableCell)
          {
-            RunLeafContainer(context, i, ref writer, options);
+            RunLeafContainer(context, i, ref arena, options);
          }
       }
    }
@@ -39,111 +57,155 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText)
    private void RunLeafContainer(
       MarkdownContext<TData> context,
       int parentIndex,
-      ref BufferWriter<MarkdownNode> writer,
+      ref MarkdownNodeArena arena,
       ParserOptions options)
    {
-      ref var parent = ref writer.GetReference(parentIndex);
-      var currentChildIndex = parent.FirstChildIndex;
+      ref readonly var parentSnapshot = ref arena.GetReadOnlyRef(parentIndex);
+      var firstLineNodeIndex = parentSnapshot.FirstChildIndex;
+      var lastLineNodeIndex = parentSnapshot.LastChildIndex;
+      var parentSpan = parentSnapshot.TextSpan;
 
-      // clear the delimiters
-      if (_hasDelimiterBuffer)
+      if (_hasDelimiters) _delimiters.Position = 0;
+      if (_hasBrackets) _brackets.Position = 0;
+      _failedBacktickMask = 0;
+      _pendingParentIndex = -1;
+      _pendingTextLength = 0;
+
+      var blockStart = firstLineNodeIndex != -1
+         ? arena.GetReadOnlyRef(firstLineNodeIndex).TextSpan.Start
+         : parentSpan.Start;
+
+      var blockEnd = lastLineNodeIndex != -1
+         ? arena.GetReadOnlyRef(lastLineNodeIndex).TextSpan.Start + arena.GetReadOnlyRef(lastLineNodeIndex).TextSpan.Length
+         : parentSpan.Start + parentSpan.Length;
+
+      ref var parentMutable = ref arena.GetRef(parentIndex);
+      parentMutable.FirstChildIndex = -1;
+      parentMutable.LastChildIndex = -1;
+
+      if (firstLineNodeIndex != -1)
       {
-         _delimiters.Position = 0;
-      }
-
-      var blockEnd = currentChildIndex != -1
-         ? writer.WrittenSpan[parent.LastChildIndex].TextSpan.Start + writer.WrittenSpan[parent.LastChildIndex].TextSpan.Length
-         : parent.TextSpan.Start + parent.TextSpan.Length;
-
-      parent.FirstChildIndex = -1;
-      parent.LastChildIndex = -1;
-
-      if (currentChildIndex != -1)
-      {
-         var nextNode = currentChildIndex;
+         var nextNode = firstLineNodeIndex;
          var lastProcessedOffset = -1;
 
          while (nextNode != -1)
          {
-            var oldNode = writer.WrittenSpan[nextNode];
-            if (oldNode.TextSpan.Start < lastProcessedOffset)
+            var oldNode = arena.GetReadOnlyRef(nextNode);
+            var lineStart = oldNode.TextSpan.Start;
+            var lineEnd = lineStart + oldNode.TextSpan.Length;
+            var siblingAfter = oldNode.NextSiblingIndex;
+            var isLastLine = siblingAfter == -1;
+
+            if (lineEnd <= lastProcessedOffset)
             {
-               nextNode = oldNode.NextSiblingIndex;
+               // This line was fully consumed by a multi-line construct (code span, HTML, link target).
+               // If the construct ended right at this line's end and more lines follow, emit SoftBreak.
+               if (siblingAfter != -1
+                   && lastProcessedOffset < arena.GetReadOnlyRef(siblingAfter).TextSpan.Start)
+               {
+                  EmitSoftBreakIfNeeded(ref arena, parentIndex, lineEnd);
+               }
+
+               nextNode = siblingAfter;
                continue;
             }
 
-            var isLastLine = oldNode.NextSiblingIndex == -1;
-            var span = _rawText.Slice(oldNode.TextSpan.Start, oldNode.TextSpan.Length);
+            var effectiveStart = lastProcessedOffset > lineStart ? lastProcessedOffset : lineStart;
+            var effectiveLength = lineEnd - effectiveStart;
 
-            var state = new InlineState<TData>(context, _rawText, span, oldNode.TextSpan.Start)
+            var span = _rawText.Slice(effectiveStart, effectiveLength);
+            var state = new InlineState<TData>(context, _rawText, span, effectiveStart)
             {
-               BlockEnd = blockEnd
+               LineStart = lineStart,
+               BlockStart = blockStart,
+               BlockEnd = blockEnd,
+               IsLastLine = isLastLine
             };
-            ProcessState(ref state, parentIndex, ref writer, options, isLastLine);
+
+            ProcessState(ref state, parentIndex, ref arena, options, isLastLine);
             lastProcessedOffset = state.GlobalOffset;
 
-            nextNode = oldNode.NextSiblingIndex;
-
-            if (nextNode != -1 && state.GlobalOffset <= oldNode.TextSpan.Start + oldNode.TextSpan.Length)
+            if (siblingAfter != -1 && lastProcessedOffset <= lineEnd)
             {
-               var lastNodeIndex = writer.WrittenSpan.Length - 1;
-               if (lastNodeIndex < 0 || writer.WrittenSpan[lastNodeIndex].Type != NodeType.LineBreak)
-               {
-                  // add soft break if another line
-                  AddInlineNode(ref writer, parentIndex, NodeType.SoftBreak, state.GlobalOffset, 0);
-               }
+               EmitSoftBreakIfNeeded(ref arena, parentIndex, lastProcessedOffset);
             }
+
+            nextNode = siblingAfter;
          }
       }
-      else if (parent.TextSpan.Length > 0)
+      else if (parentSpan.Length > 0)
       {
-         // header, for example, has its text inside itself
-         var span = _rawText.Slice(parent.TextSpan.Start, parent.TextSpan.Length);
-         var state = new InlineState<TData>(context, _rawText, span, parent.TextSpan.Start)
+         var span = _rawText.Slice(parentSpan.Start, parentSpan.Length);
+         var state = new InlineState<TData>(context, _rawText, span, parentSpan.Start)
          {
-            BlockEnd = parent.TextSpan.Start + parent.TextSpan.Length
+            LineStart = parentSpan.Start,
+            BlockStart = parentSpan.Start,
+            BlockEnd = blockEnd,
+            IsLastLine = true
          };
 
-         ProcessState(ref state, parentIndex, ref writer, options, isLastLine: true);
+         ProcessState(ref state, parentIndex, ref arena, options, isLastLine: true);
       }
 
-      ProcessDelimiters(ref writer);
+      ProcessDelimiters(ref arena, stackBottom: 0);
    }
-   
+
+   private void EmitSoftBreakIfNeeded(ref MarkdownNodeArena arena, int parentIndex, int offset)
+   {
+      var lastChildIdx = arena.GetReadOnlyRef(parentIndex).LastChildIndex;
+      if (lastChildIdx == -1 || arena.GetReadOnlyRef(lastChildIdx).Type != NodeType.LineBreak)
+      {
+         AddInlineNode(ref arena, parentIndex, NodeType.SoftBreak, offset, 0);
+      }
+   }
+
    private void ProcessState(
       ref InlineState<TData> state,
       int parentIndex,
-      ref BufferWriter<MarkdownNode> writer,
+      ref MarkdownNodeArena arena,
       ParserOptions options,
       bool isLastLine)
    {
-      var plainTextStart = state.GlobalOffset;
-      var plainTextLength = 0;
+      _pendingParentIndex = parentIndex;
+      _pendingTextStart = state.GlobalOffset;
+      _pendingTextLength = 0;
 
-      while (state.RemainingText.Length > 0)
+      var triggerSearchValues = options.InlineTriggerSearchValues;
+      var useFastSkip = !options.HasNonAsciiInlineTriggers;
+
+      while (!state.RemainingText.IsEmpty)
       {
+         if (useFastSkip)
+         {
+            var nextTrigger = state.RemainingText.IndexOfAny(triggerSearchValues);
+            if (nextTrigger == -1)
+            {
+               AppendPendingPlainText(parentIndex, state.GlobalOffset, state.RemainingText.Length);
+               state.Advance(state.RemainingText.Length);
+               break;
+            }
+
+            if (nextTrigger > 0)
+            {
+               AppendPendingPlainText(parentIndex, state.GlobalOffset, nextTrigger);
+               state.Advance(nextTrigger);
+            }
+         }
+
          var matched = false;
          var c = state.RemainingText[0];
-
          var parsers = options.GetInlineParsers(c);
+
          if (!parsers.IsEmpty)
          {
-            foreach (var parser in parsers)
+            for (var i = 0; i < parsers.Length; i++)
             {
-               if (plainTextLength > 0)
-               {
-                  // any plain text left over before?
-                  AddInlineNode(ref writer, parentIndex, NodeType.Text, plainTextStart, plainTextLength);
-                  plainTextLength = 0;
-
-                  plainTextStart = state.GlobalOffset;
-               }
-
-               if (parser.TryMatch(ref state, parentIndex, ref writer, ref this, options))
+               if (parsers[i].TryMatch(ref state, parentIndex, ref arena, ref this, options))
                {
                   matched = true;
-                  plainTextStart = state.GlobalOffset; // Reset tracker
-
+                  _pendingParentIndex = parentIndex;
+                  _pendingTextStart = state.GlobalOffset;
+                  _pendingTextLength = 0;
                   break;
                }
             }
@@ -151,89 +213,147 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText)
 
          if (!matched)
          {
-            plainTextLength++;
+            AppendPendingPlainText(parentIndex, state.GlobalOffset, 1);
             state.Advance(1);
          }
       }
 
-      // Flush any leftover text at the end of the line
-      if (plainTextLength > 0)
-      {
-         var lineSpan = state.RawText.Slice(plainTextStart, plainTextLength);
-         var trailingSpaces = 0;
-         while (trailingSpaces < plainTextLength)
-         {
-            var c = lineSpan[plainTextLength - 1 - trailingSpaces];
-            if (c is ' ' or '\t')
-               trailingSpaces++;
-            else
-               break;
-         }
+      FlushTrailingPendingText(ref arena, parentIndex, isLastLine);
+   }
 
-         if (!isLastLine)
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   private void AppendPendingPlainText(int parentIndex, int globalOffset, int length)
+   {
+      if (_pendingTextLength == 0)
+      {
+         _pendingParentIndex = parentIndex;
+         _pendingTextStart = globalOffset;
+      }
+      _pendingTextLength += length;
+   }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   public void FlushPendingText(ref MarkdownNodeArena arena)
+   {
+      if (_pendingTextLength <= 0 || _pendingParentIndex == -1)
+      {
+         return;
+      }
+
+      var parentIdx = _pendingParentIndex;
+      var start = _pendingTextStart;
+      var length = _pendingTextLength;
+      _pendingTextLength = 0;
+
+      arena.AddChild(parentIdx, NodeType.Text, new TextSpan(start, length));
+   }
+
+   private void FlushTrailingPendingText(ref MarkdownNodeArena arena, int parentIndex, bool isLastLine)
+   {
+      if (_pendingTextLength <= 0)
+      {
+         return;
+      }
+
+      var start = _pendingTextStart;
+      var length = _pendingTextLength;
+      _pendingTextLength = 0;
+
+      var lineSpan = _rawText.Slice(start, length);
+      var trailingSpaces = SpanUtils.CountTrailingSpaces(lineSpan);
+
+      if (!isLastLine)
+      {
+         if (trailingSpaces > 0 && SpanUtils.IsHardBreak(lineSpan))
          {
-            if (trailingSpaces > 0)
-            {
-               var subSpan = lineSpan[..plainTextLength];
-               if (SpanUtils.IsHardBreak(subSpan))
-               {
-                  var textLen = plainTextLength - trailingSpaces;
-                  if (textLen > 0)
-                     AddInlineNode(ref writer, parentIndex, NodeType.Text, plainTextStart, textLen);
-                  AddInlineNode(ref writer, parentIndex, NodeType.LineBreak, plainTextStart + textLen, trailingSpaces);
-                  return;
-               }
-            }
-         }
-         else if (trailingSpaces > 0)
-         {
-            var textLen = plainTextLength - trailingSpaces;
+            var textLen = length - trailingSpaces;
             if (textLen > 0)
-               AddInlineNode(ref writer, parentIndex, NodeType.Text, plainTextStart, textLen);
+            {
+               arena.AddChild(parentIndex, NodeType.Text, new TextSpan(start, textLen));
+            }
+            arena.AddChild(parentIndex, NodeType.LineBreak, new TextSpan(start + textLen, trailingSpaces));
             return;
          }
-
-         AddInlineNode(ref writer, parentIndex, NodeType.Text, plainTextStart, plainTextLength);
       }
+      else if (trailingSpaces > 0)
+      {
+         var textLen = length - trailingSpaces;
+         if (textLen > 0)
+         {
+            arena.AddChild(parentIndex, NodeType.Text, new TextSpan(start, textLen));
+         }
+         return;
+      }
+
+      arena.AddChild(parentIndex, NodeType.Text, new TextSpan(start, length));
    }
-   
-   private void ProcessDelimiters(ref BufferWriter<MarkdownNode> writer)
+
+   /// <summary>
+   /// CommonMark O(N) emphasis delimiter resolution from <paramref name="stackBottom"/> upward.
+   /// </summary>
+   internal void ProcessDelimiters(ref MarkdownNodeArena arena, int stackBottom)
    {
-      if (!_hasDelimiterBuffer) return;
+      if (!_hasDelimiters)
+      {
+         return;
+      }
 
-      var delimiters = _delimiters.WrittenSpan;
-      if (delimiters.Length == 0) return;
+      var delimiterCount = _delimiters.Position;
+      if (delimiterCount <= stackBottom)
+      {
+         return;
+      }
 
-      for (var i = 0; i < delimiters.Length; i++)
+      // 12 slots: [marker: 0='*', 1='_'] * [closer.OriginalLength % 3: 0..2] * [closer.CanOpen: 0..1]
+      Span<int> openersBottom = stackalloc int[12];
+      openersBottom.Fill(stackBottom);
+
+      for (var i = stackBottom; i < delimiterCount; i++)
       {
          ref var closer = ref _delimiters.GetReference(i);
-         if (!closer.Active || !closer.CanClose) continue;
+         if (!closer.Active || !closer.CanClose)
+         {
+            continue;
+         }
 
-         for (var j = i - 1; j >= 0; j--)
+         var closerMarker = closer.Marker;
+         var closerOrigLen = closer.OriginalLength;
+         var closerCanOpen = closer.CanOpen;
+         var bottomSlot = (closerMarker == '_' ? 6 : 0)
+            + (closerOrigLen % 3) * 2
+            + (closerCanOpen ? 1 : 0);
+         var bottom = openersBottom[bottomSlot];
+
+         var matched = false;
+         for (var j = i - 1; j >= bottom; j--)
          {
             ref var opener = ref _delimiters.GetReference(j);
 
-            if (!opener.Active || !opener.CanOpen || opener.Marker != closer.Marker || opener.NestingLevel != closer.NestingLevel)
-               continue;
-
-            if (opener is { CanOpen: true, CanClose: true } || closer is { CanOpen: true, CanClose: true })
+            if (!opener.Active || !opener.CanOpen || opener.Marker != closerMarker)
             {
-               if ((opener.Length + closer.Length) % 3 == 0 && (opener.Length % 3 != 0 || closer.Length % 3 != 0))
+               continue;
+            }
+
+            // CommonMark Rule of 3 using OriginalLength
+            if ((opener.CanOpen && opener.CanClose) || (closerCanOpen && closer.CanClose))
+            {
+               if ((opener.OriginalLength + closerOrigLen) % 3 == 0
+                   && (opener.OriginalLength % 3 != 0 || closerOrigLen % 3 != 0))
                {
                   continue;
                }
             }
 
-            var consumed = Math.Min(opener.Length, closer.Length);
-            if (consumed > 2) consumed = 2;
+            matched = true;
+            var consumed = opener.Length >= 2 && closer.Length >= 2 ? 2 : 1;
 
             var openerNodeIdx = opener.NodeIndex;
             var closerNodeIdx = closer.NodeIndex;
-
             var emphType = consumed == 1 ? NodeType.Emphasis : NodeType.StrongEmphasis;
 
-            var firstChildIdx = writer.WrittenSpan[openerNodeIdx].NextSiblingIndex;
-            var afterCloser = writer.WrittenSpan[closerNodeIdx].NextSiblingIndex;
+            var firstChildIdx = arena.GetReadOnlyRef(openerNodeIdx).NextSiblingIndex;
+            var afterCloser = arena.GetReadOnlyRef(closerNodeIdx).NextSiblingIndex;
+            var lastChildIdx = -1;
 
             if (firstChildIdx == closerNodeIdx)
             {
@@ -242,12 +362,15 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText)
             else
             {
                var current = firstChildIdx;
-               while (current != -1 && writer.WrittenSpan[current].NextSiblingIndex != closerNodeIdx)
-                  current = writer.WrittenSpan[current].NextSiblingIndex;
-               
+               while (current != -1 && arena.GetReadOnlyRef(current).NextSiblingIndex != closerNodeIdx)
+               {
+                  current = arena.GetReadOnlyRef(current).NextSiblingIndex;
+               }
+
                if (current != -1)
                {
-                  writer.GetReference(current).NextSiblingIndex = -1;
+                  arena.GetRef(current).NextSiblingIndex = -1;
+                  lastChildIdx = current;
                }
             }
 
@@ -256,126 +379,227 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText)
 
             if (openerFullyConsumed)
             {
-               ref var openerNode = ref writer.GetReference(openerNodeIdx);
-               
+               ref var openerNode = ref arena.GetRef(openerNodeIdx);
                openerNode.Type = emphType;
                openerNode.FirstChildIndex = firstChildIdx;
+               openerNode.LastChildIndex = lastChildIdx;
                openerNode.NextSiblingIndex = closerFullyConsumed ? afterCloser : closerNodeIdx;
             }
             else
             {
-               var openerSpan = writer.WrittenSpan[openerNodeIdx].TextSpan;
+               var openerSpan = arena.GetReadOnlyRef(openerNodeIdx).TextSpan;
+               arena.GetRef(openerNodeIdx).TextSpan = new TextSpan(openerSpan.Start, opener.Length - consumed);
 
-               writer.GetReference(openerNodeIdx).TextSpan =
-                  new TextSpan(openerSpan.Start, opener.Length - consumed);
+               var emphNode = MarkdownNode.Create(emphType, new TextSpan(openerSpan.Start + opener.Length - consumed, 0));
+               emphNode.FirstChildIndex = firstChildIdx;
+               emphNode.LastChildIndex = lastChildIdx;
+               emphNode.NextSiblingIndex = closerFullyConsumed ? afterCloser : closerNodeIdx;
 
-               var emphIdx = writer.WrittenSpan.Length;
-               writer.Add(new MarkdownNode()
-               {
-                  Type = emphType,
-                  TextSpan = new TextSpan(openerSpan.Start + opener.Length - consumed, 0),
-                  FirstChildIndex = firstChildIdx,
-                  NextSiblingIndex = closerFullyConsumed ? afterCloser : closerNodeIdx
-               });
-
-               writer.GetReference(openerNodeIdx).NextSiblingIndex = emphIdx;
+               var emphIdx = arena.Add(in emphNode);
+               arena.GetRef(openerNodeIdx).NextSiblingIndex = emphIdx;
             }
 
             if (!closerFullyConsumed)
             {
-               ref var closerNode = ref writer.GetReference(closerNodeIdx);
+               ref var closerNode = ref arena.GetRef(closerNodeIdx);
                closerNode.TextSpan = new TextSpan(
                   closerNode.TextSpan.Start + consumed,
                   closer.Length - consumed);
                closerNode.NextSiblingIndex = afterCloser;
             }
 
+            // Deactivate all delimiters strictly between opener (j) and closer (i) BEFORE modifying i
+            for (var k = j + 1; k < i; k++)
+            {
+               _delimiters.GetReference(k).Active = false;
+            }
+
             opener.Length -= consumed;
             closer.Length -= consumed;
 
             if (opener.Length == 0)
+            {
                opener.Active = false;
+            }
 
             if (closer.Length == 0)
+            {
                closer.Active = false;
+            }
             else
+            {
+               // Re-examine this closer for remaining markers
                i--;
-
-            for (var k = j + 1; k < i; k++)
-               _delimiters.GetReference(k).Active = false;
+            }
 
             break;
          }
-      }
-   }
-   
-   public void AddInlineNode(ref BufferWriter<MarkdownNode> writer, int parentIndex, 
-      NodeType type, int start, int length)
-   {
-      var nodeIndex = writer.WrittenSpan.Length;
-      writer.Add(new MarkdownNode()
-      {
-         Type = type,
-         TextSpan = new TextSpan(start, length),
-         FirstChildIndex = -1,
-         LastChildIndex = -1,
-         NextSiblingIndex = -1
-      });
 
-      LinkInlineNode(ref writer, parentIndex, nodeIndex);
-   }
-
-   public void LinkInlineNode(ref BufferWriter<MarkdownNode> writer, int parentIndex, int childIndex)
-   {
-      ref var parent = ref writer.GetReference(parentIndex);
-      
-      if (parent.FirstChildIndex == -1)
-      {
-         parent.FirstChildIndex = childIndex;
-         parent.LastChildIndex = childIndex;
-         return;
+         if (!matched)
+         {
+            openersBottom[bottomSlot] = closerCanOpen ? i : i + 1;
+            if (!closerCanOpen)
+            {
+               closer.Active = false;
+            }
+         }
       }
 
-      ref var lastChild = ref writer.GetReference(parent.LastChildIndex);
-      lastChild.NextSiblingIndex = childIndex;
-      parent.LastChildIndex = childIndex;
+      _delimiters.Position = stackBottom;
    }
 
-   public void ParseInnerContent(MarkdownContext<TData> context,
-      ref BufferWriter<MarkdownNode> writer, int parentIndex, 
-      int start, int length, ParserOptions options)
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   public void AddInlineNode(
+      ref MarkdownNodeArena arena,
+      int parentIndex,
+      NodeType type,
+      int start,
+      int length)
+   {
+      FlushPendingText(ref arena);
+      arena.AddChild(parentIndex, type, new TextSpan(start, length));
+   }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   public void LinkInlineNode(ref MarkdownNodeArena arena, int parentIndex, int childIndex)
+   {
+      FlushPendingText(ref arena);
+      arena.AppendChild(parentIndex, childIndex);
+   }
+
+   public void ParseInnerContent(
+      MarkdownContext<TData> context,
+      ref MarkdownNodeArena arena,
+      int parentIndex,
+      int start,
+      int length,
+      ParserOptions options)
    {
       if (length <= 0) return;
-      
-      _nestingLevel++;
+
+      FlushPendingText(ref arena);
+
+      var savedParent = _pendingParentIndex;
+      var savedStart = _pendingTextStart;
+      var savedLength = _pendingTextLength;
+      var savedDelimiterBottom = DelimiterCount;
+      var savedBracketBottom = BracketCount;
+
+      _pendingParentIndex = -1;
+      _pendingTextLength = 0;
+
       var span = _rawText.Slice(start, length);
       var state = new InlineState<TData>(context, _rawText, span, start)
       {
-         BlockEnd = start + length
+         LineStart = start,
+         BlockStart = start,
+         BlockEnd = start + length,
+         IsLastLine = true
       };
 
-      ProcessState(ref state, parentIndex, ref writer, options, isLastLine: false);
-      _nestingLevel--;
+      ProcessState(ref state, parentIndex, ref arena, options, isLastLine: false);
+      ProcessDelimiters(ref arena, savedDelimiterBottom);
+
+      if (_hasBrackets) _brackets.Position = savedBracketBottom;
+      _pendingParentIndex = savedParent;
+      _pendingTextStart = savedStart;
+      _pendingTextLength = savedLength;
    }
-   
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public void AddDelimiter(scoped in Delimiter delimiter)
    {
-      if (!_hasDelimiterBuffer)
+      if (!_hasDelimiters)
       {
          _delimiters = new BufferWriter<Delimiter>(16);
-         _hasDelimiterBuffer = true;
+         _hasDelimiters = true;
       }
 
-      var d = delimiter;
-      d.NestingLevel = _nestingLevel;
-      _delimiters.Add(d);
+      _delimiters.Add(delimiter);
+   }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   internal void PushBracket(scoped in Bracket bracket)
+   {
+      if (!_hasBrackets)
+      {
+         _brackets = new BufferWriter<Bracket>(16);
+         _hasBrackets = true;
+      }
+
+      _brackets.Add(bracket);
+   }
+
+   internal readonly bool HasOpenBrackets => _hasBrackets && _brackets.Position > 0;
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   internal readonly Bracket PeekTopBracket()
+   {
+      return _brackets.WrittenSpan[_brackets.Position - 1];
+   }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   internal void PopBracket()
+   {
+      if (_hasBrackets && _brackets.Position > 0)
+      {
+         _brackets.Position--;
+      }
+   }
+
+   internal void DeactivateLinkOpeners()
+   {
+      if (!_hasBrackets) return;
+
+      for (var i = _brackets.Position - 1; i >= 0; i--)
+      {
+         ref var b = ref _brackets.GetReference(i);
+         if (!b.IsImage)
+         {
+            if (!b.Active)
+            {
+               break;
+            }
+            b.Active = false;
+         }
+      }
+   }
+
+   internal void MarkBracketAfterOnTop()
+   {
+      if (_hasBrackets && _brackets.Position > 0)
+      {
+         _brackets.GetReference(_brackets.Position - 1).BracketAfter = true;
+      }
+   }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   internal readonly bool HasFailedBacktickLength(int length)
+   {
+      return length < 32 && (_failedBacktickMask & (1u << length)) != 0;
+   }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   internal void MarkFailedBacktickLength(int length)
+   {
+      if (length < 32)
+      {
+         _failedBacktickMask |= 1u << length;
+      }
    }
 
    public void Dispose()
    {
-      if (_hasDelimiterBuffer)
+      if (_hasDelimiters)
       {
          _delimiters.Dispose();
+         _hasDelimiters = false;
+      }
+
+      if (_hasBrackets)
+      {
+         _brackets.Dispose();
+         _hasBrackets = false;
       }
    }
 }

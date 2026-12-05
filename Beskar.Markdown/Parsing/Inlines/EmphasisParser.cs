@@ -1,7 +1,5 @@
 using Beskar.Markdown.Parsing.Interfaces;
 using Beskar.Markdown.Parsing.Models;
-using Beskar.Memory.Buffers;
-using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Parsing.Inlines;
 
@@ -9,83 +7,64 @@ public sealed class EmphasisParser : IInlineParser
 {
    public int Priority => 8_000;
    public int SupportedTypeValue => (int)NodeType.Emphasis;
-   
+
    public char TriggerChar => '*';
    public char TriggerAltChar => '_';
 
-   public bool TryMatch<TData>(ref InlineState<TData> state, int parentIndex, 
-      ref BufferWriter<MarkdownNode> writer, scoped ref InlineParser<TData> parser,
+   public bool TryMatch<TData>(
+      ref InlineState<TData> state,
+      int parentIndex,
+      ref MarkdownNodeArena arena,
+      scoped ref InlineParser<TData> parser,
       ParserOptions options)
    {
       var text = state.RemainingText;
       var marker = text[0];
-      
-      if (marker != TriggerChar && marker != TriggerAltChar) 
+
+      if (marker != TriggerChar && marker != TriggerAltChar)
+      {
          return false;
+      }
 
       var length = 0;
-      while (length < text.Length && text[length] == marker) length++;
-
-      GetFlankingInfo(marker, state, length, out var canOpen, out var canClose);
-
-      var parent = writer.WrittenSpan[parentIndex];
-      var previousNodeIndex = parent.FirstChildIndex == -1 ? -1 : parent.LastChildIndex;
-      var nodeIndex = writer.WrittenSpan.Length;
-
-      if (!canOpen && !canClose)
+      while (length < text.Length && text[length] == marker)
       {
-         writer.Add(new MarkdownNode()
-         {
-            Type = NodeType.Text,
-            TextSpan = new TextSpan(state.GlobalOffset, length),
-            FirstChildIndex = -1,
-            NextSiblingIndex = -1
-         });
-         parser.LinkInlineNode(ref writer, parentIndex, nodeIndex);
-         state.Advance(length);
-         return true;
+         length++;
       }
-      writer.Add(new MarkdownNode()
-      {
-         Type = NodeType.Text,
-         TextSpan = new TextSpan(state.GlobalOffset, length),
-         FirstChildIndex = -1,
-         NextSiblingIndex = -1
-      });
 
-      parser.LinkInlineNode(ref writer, parentIndex, nodeIndex);
+      GetFlankingInfo(marker, in state, length, out var canOpen, out var canClose);
 
-      parser.AddDelimiter(new Delimiter()
+      var nodeIndex = arena.AddNode(NodeType.Text, new TextSpan(state.GlobalOffset, length));
+      parser.LinkInlineNode(ref arena, parentIndex, nodeIndex);
+
+      if (canOpen || canClose)
       {
-         Marker = marker,
-         NodeIndex = nodeIndex,
-         PreviousNodeIndex = previousNodeIndex,
-         Length = length,
-         CanOpen = canOpen,
-         CanClose = canClose,
-         Active = true
-      });
+         parser.AddDelimiter(new Delimiter
+         {
+            Marker = marker,
+            NodeIndex = nodeIndex,
+            Length = length,
+            OriginalLength = length,
+            CanOpen = canOpen,
+            CanClose = canClose,
+            Active = true
+         });
+      }
 
       state.Advance(length);
       return true;
    }
-   
-   private static void GetFlankingInfo<TData>(char marker, in InlineState<TData> state, int length, 
-      out bool canOpen, out bool canClose)
+
+   private static void GetFlankingInfo<TData>(
+      char marker,
+      in InlineState<TData> state,
+      int length,
+      out bool canOpen,
+      out bool canClose)
    {
       var text = state.RemainingText;
-      var nextChar = '\n';
-      
-      if (length < text.Length)
-      {
-         nextChar = text[length];
-      }
-
-      var prevChar = '\n';
-      if (state.GlobalOffset > 0)
-      {
-         prevChar = state.RawText[state.GlobalOffset - 1]; 
-      }
+      var nextChar = length < text.Length ? text[length] : '\n';
+      var prevChar = state.GlobalOffset > state.LineStart ? state.RawText[state.GlobalOffset - 1] : '\n';
 
       var isPrevSpace = char.IsWhiteSpace(prevChar);
       var isNextSpace = char.IsWhiteSpace(nextChar);

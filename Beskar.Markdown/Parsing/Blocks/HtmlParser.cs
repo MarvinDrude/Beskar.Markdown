@@ -1,8 +1,6 @@
 using Beskar.Markdown.Parsing.Interfaces;
 using Beskar.Markdown.Parsing.Models;
 using Beskar.Markdown.Parsing.Utils;
-using Beskar.Memory.Buffers;
-using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Parsing.Blocks;
 
@@ -10,14 +8,19 @@ public sealed class HtmlParser : IBlockParser
 {
    public int Priority => 4_000;
    public int SupportedTypeValue => (int)NodeType.HtmlBlock;
-   
-   public int TryMatch<TData>(ref LineState<TData> state, int parentIndex, ref BufferWriter<MarkdownNode> writer)
+   public ReadOnlySpan<char> LeadingTriggerChars => "<";
+   public bool RequiresUnindented => true;
+
+   public int TryMatch<TData>(
+      ref LineState<TData> state,
+      in BlockMatchContext matchContext,
+      ref MarkdownNodeArena arena)
    {
       if (state.IsBlank || state.LeadingSpaces >= 4)
       {
          return -1;
       }
-      
+
       var line = state.RawLine[state.FirstNonSpaceIndex..];
       if (line.Length < 2 || line[0] != '<')
       {
@@ -25,44 +28,56 @@ public sealed class HtmlParser : IBlockParser
       }
 
       var type = GetHtmlBlockType(line);
-      if (type == -1 || IsAutolink(line))
+      if (type == -1 || IsAutolinkStart(line))
       {
          return -1;
       }
 
       if ((type == 7 || (type == 6 && line.StartsWith("</pre", StringComparison.OrdinalIgnoreCase)))
-          && parentIndex != -1
-          && IsInterruptingParagraph(ref state, parentIndex, ref writer))
+          && matchContext.IsInterruptingParagraph)
       {
          return -1;
       }
 
-      var nodeIndex = writer.WrittenSpan.Length;
-      var isClosed = (type <= 5) && HasEndTag(line, type);
+      var isClosed = type <= 5 && HasEndTag(line, type);
+      var useFragments = matchContext.ParentIndex != 0;
 
-      writer.Add(new MarkdownNode()
+      var node = MarkdownNode.Create(
+         NodeType.HtmlBlock,
+         new TextSpan(state.GlobalOffset, state.RawLine.Length));
+      node.HtmlBlockType = (byte)type;
+      node.HtmlBlockIsClosed = (byte)(isClosed ? 1 : 0);
+      node.HtmlBlockUsesFragments = (byte)(useFragments ? 1 : 0);
+
+      var nodeIndex = arena.Add(in node);
+
+      if (useFragments)
       {
-         Type = NodeType.HtmlBlock,
-         TextSpan = new TextSpan(state.GlobalOffset, state.RawLine.Length),
-         HtmlBlockType = (byte)type,
-         HtmlBlockIsClosed = (byte)(isClosed ? 1 : 0),
-         FirstChildIndex = -1,
-         NextSiblingIndex = -1
-      });
+         var fragment = MarkdownNode.Create(
+            NodeType.RawLineFragment,
+            new TextSpan(state.GlobalOffset, state.RawLine.Length));
+         fragment.LeadingVirtualSpaces = (byte)state.VirtualSpaces;
+         arena.AddChild(nodeIndex, in fragment);
+      }
 
       state.ConsumeRest();
       return nodeIndex;
    }
 
-   public bool CanContinue<TData>(ref MarkdownNode node, ref LineState<TData> state, 
-      ref BufferWriter<MarkdownNode> writer)
+   public bool CanContinue<TData>(
+      int nodeIndex,
+      ref LineState<TData> state,
+      ref MarkdownNodeArena arena)
    {
-      if (node.HtmlBlockIsClosed == 1)
+      ref readonly var snapshot = ref arena.GetReadOnlyRef(nodeIndex);
+      if (snapshot.HtmlBlockIsClosed == 1)
       {
          return false;
       }
 
-      var type = node.HtmlBlockType;
+      var type = snapshot.HtmlBlockType;
+      var useFragments = snapshot.HtmlBlockUsesFragments == 1;
+
       if (type >= 6)
       {
          if (state.IsBlank)
@@ -70,45 +85,40 @@ public sealed class HtmlParser : IBlockParser
             return false;
          }
       }
+      else if (HasEndTag(state.RawLine, type))
+      {
+         arena.GetRef(nodeIndex).HtmlBlockIsClosed = 1;
+      }
+
+      if (useFragments)
+      {
+         var fragment = MarkdownNode.Create(
+            NodeType.RawLineFragment,
+            new TextSpan(state.GlobalOffset, state.RawLine.Length));
+         fragment.LeadingVirtualSpaces = (byte)state.VirtualSpaces;
+         arena.AddChild(nodeIndex, in fragment);
+      }
       else
       {
-         if (HasEndTag(state.RawLine, type))
-         {
-            node.HtmlBlockIsClosed = 1;
-         }
+         ref var node = ref arena.GetRef(nodeIndex);
+         var newLength = (state.GlobalOffset - node.TextSpan.Start) + state.RawLine.Length;
+         node.TextSpan = node.TextSpan with { Length = newLength };
       }
-      
-      var newLength = (state.GlobalOffset - node.TextSpan.Start) + state.RawLine.Length;
-      
-      node.TextSpan = node.TextSpan with { Length = newLength };
-      state.ConsumeRest();
 
+      state.ConsumeRest();
       return true;
    }
-   
+
    private static int GetHtmlBlockType(ReadOnlySpan<char> line)
    {
-      if (line.StartsWith("<!--")) return 2;
-      if (line.StartsWith("<?")) return 3;
-      if (line.StartsWith("<!") && line.Length > 2 && char.IsAsciiLetterUpper(line[2])) return 4;
-      if (line.StartsWith("<![CDATA[")) return 5;
+      if (line.StartsWith("<!--", StringComparison.Ordinal)) return 2;
+      if (line.StartsWith("<?", StringComparison.Ordinal)) return 3;
+      if (line.StartsWith("<!", StringComparison.Ordinal) && line.Length > 2 && char.IsAsciiLetter(line[2])) return 4;
+      if (line.StartsWith("<![CDATA[", StringComparison.Ordinal)) return 5;
 
-      if (line.StartsWith("<script", StringComparison.OrdinalIgnoreCase) || 
-          line.StartsWith("<pre", StringComparison.OrdinalIgnoreCase) || 
-          line.StartsWith("<style", StringComparison.OrdinalIgnoreCase) ||
-          line.StartsWith("<textarea", StringComparison.OrdinalIgnoreCase))
+      if (TryMatchType1Start(line))
       {
-         var len = line.StartsWith("<script", StringComparison.OrdinalIgnoreCase)
-            ? 7
-            : line.StartsWith("<pre", StringComparison.OrdinalIgnoreCase)
-               ? 4
-               : line.StartsWith("<style", StringComparison.OrdinalIgnoreCase)
-                  ? 6
-                  : 9;
-         if (line.Length == len || char.IsWhiteSpace(line[len]) || line[len] == '>')
-         {
-            return 1;
-         }
+         return 1;
       }
 
       var i = 1;
@@ -118,149 +128,89 @@ public sealed class HtmlParser : IBlockParser
       }
 
       var nameStart = i;
-      while (i < line.Length && (char.IsAsciiLetterOrDigit(line[i]) || line[i] == '-')) i++;
+      while (i < line.Length && (char.IsAsciiLetterOrDigit(line[i]) || line[i] == '-'))
+      {
+         i++;
+      }
 
       if (i <= nameStart) return -1;
-      
-      var tagName = line.Slice(nameStart, i - nameStart);
 
-      if (i < line.Length && line[i] != ' ' && line[i] != '>' && line[i] != '/' && !char.IsWhiteSpace(line[i]))
+      var tagName = line[nameStart..i];
+
+      if (i < line.Length && line[i] is not (' ' or '>' or '/') && !char.IsWhiteSpace(line[i]))
       {
          return -1;
       }
 
-      var isBlockTag = IsBlockTag(tagName);
-      
-      if (isBlockTag)
+      if (IsBlockTag(tagName))
       {
-         if (i == line.Length || char.IsWhiteSpace(line[i]) || line[i] == '>' || (line[i] == '/' && i + 1 < line.Length && line[i + 1] == '>'))
+         if (i == line.Length
+             || char.IsWhiteSpace(line[i])
+             || line[i] == '>'
+             || (line[i] == '/' && i + 1 < line.Length && line[i + 1] == '>'))
          {
             return 6;
          }
+
+         return -1;
       }
-      else
+
+      // Type 7: complete open or closing tag followed only by whitespace
+      if (!HtmlTagUtils.TryParseCompleteTag(line, out var tagLength))
       {
-         // Type 7: not a block tag, but must be a complete tag followed only by whitespace
-         if (!HtmlTagUtils.TryParseCompleteTag(line, out var tagLength))
+         return -1;
+      }
+
+      for (var j = tagLength; j < line.Length; j++)
+      {
+         if (!HtmlTagUtils.IsHtmlWhitespace(line[j]))
          {
             return -1;
          }
-
-         for (var j = tagLength; j < line.Length; j++)
-         {
-            if (!HtmlTagUtils.IsHtmlWhitespace(line[j])) return -1;
-         }
-
-         return 7;
       }
 
-      return -1;
+      return 7;
+   }
+
+   private static bool TryMatchType1Start(ReadOnlySpan<char> line)
+   {
+      var len = line.StartsWith("<script", StringComparison.OrdinalIgnoreCase) ? 7
+         : line.StartsWith("<pre", StringComparison.OrdinalIgnoreCase) ? 4
+         : line.StartsWith("<style", StringComparison.OrdinalIgnoreCase) ? 6
+         : line.StartsWith("<textarea", StringComparison.OrdinalIgnoreCase) ? 9
+         : 0;
+
+      if (len == 0) return false;
+      return line.Length == len || char.IsWhiteSpace(line[len]) || line[len] == '>';
    }
 
    private static bool HasEndTag(ReadOnlySpan<char> line, int type)
    {
       return type switch
       {
-         1 => line.Contains("</script>", StringComparison.OrdinalIgnoreCase) || 
-              line.Contains("</pre>", StringComparison.OrdinalIgnoreCase) || 
-              line.Contains("</style>", StringComparison.OrdinalIgnoreCase) ||
-              line.Contains("</textarea>", StringComparison.OrdinalIgnoreCase),
+         1 => line.Contains("</script>", StringComparison.OrdinalIgnoreCase)
+              || line.Contains("</pre>", StringComparison.OrdinalIgnoreCase)
+              || line.Contains("</style>", StringComparison.OrdinalIgnoreCase)
+              || line.Contains("</textarea>", StringComparison.OrdinalIgnoreCase),
          2 => line.Contains("-->", StringComparison.Ordinal),
          3 => line.Contains("?>", StringComparison.Ordinal),
-         4 => line.Contains(">", StringComparison.Ordinal),
+         4 => line.Contains('>'),
          5 => line.Contains("]]>", StringComparison.Ordinal),
          _ => false
       };
    }
 
-   private static bool IsInterruptingParagraph<TData>(
-      ref LineState<TData> state,
-      int parentIndex,
-      ref BufferWriter<MarkdownNode> writer)
-   {
-      var parent = writer.WrittenSpan[parentIndex];
-      if (parent.LastChildIndex == -1)
-      {
-         return false;
-      }
-
-      var lastChildIndex = parent.LastChildIndex;
-      var lastChild = writer.WrittenSpan[lastChildIndex];
-      if (lastChild.Type != NodeType.Paragraph)
-      {
-         return false;
-      }
-
-      var paragraphEnd = GetNodeEnd(lastChildIndex, writer.WrittenSpan);
-      if (paragraphEnd < 0 || paragraphEnd >= state.GlobalOffset)
-      {
-         return true;
-      }
-
-      return !ContainsBlankLine(state.FullText[paragraphEnd..state.GlobalOffset]);
-   }
-
-   private static int GetNodeEnd(int nodeIndex, ReadOnlySpan<MarkdownNode> nodes)
-   {
-      var node = nodes[nodeIndex];
-      var end = node.TextSpan.Start >= 0
-         ? node.TextSpan.Start + node.TextSpan.Length
-         : -1;
-
-      var childIndex = node.FirstChildIndex;
-      while (childIndex != -1)
-      {
-         var childEnd = GetNodeEnd(childIndex, nodes);
-         if (childEnd > end)
-         {
-            end = childEnd;
-         }
-
-         childIndex = nodes[childIndex].NextSiblingIndex;
-      }
-
-      return end;
-   }
-
-   private static bool ContainsBlankLine(ReadOnlySpan<char> text)
-   {
-      var lineHasContent = true;
-      for (var i = 0; i < text.Length; i++)
-      {
-         var c = text[i];
-         if (c is '\r' or '\n')
-         {
-            if (!lineHasContent)
-            {
-               return true;
-            }
-
-            lineHasContent = false;
-            if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
-            {
-               i++;
-            }
-         }
-         else if (c is not (' ' or '\t'))
-         {
-            lineHasContent = true;
-         }
-      }
-
-      return false;
-   }
-   
-   private static bool IsAutolink(ReadOnlySpan<char> line)
+   private static bool IsAutolinkStart(ReadOnlySpan<char> line)
    {
       for (var i = 1; i < line.Length; i++)
       {
          var c = line[i];
-         if (char.IsWhiteSpace(c) || c == '>' || c == '/') break;
+         if (char.IsWhiteSpace(c) || c is '>' or '/') break;
          if (c is ':' or '@') return true;
       }
       return false;
    }
-   
+
    private static bool IsBlockTag(ReadOnlySpan<char> tagName)
    {
       if (tagName.Length > 20) return false;
@@ -277,9 +227,9 @@ public sealed class HtmlParser : IBlockParser
             "h3" or "h4" or "h5" or "h6" or "head" or "header" or "hr" or "html" or
             "iframe" or "legend" or "li" or "link" or "main" or "menu" or "menuitem" or
             "nav" or "noframes" or "ol" or "optgroup" or "option" or "p" or "param" or
-            "section" or "source" or "summary" or "table" or "tbody" or "td" or "tfoot" or
-            "th" or "thead" or "title" or "tr" or "track" or "ul" or
-            "script" or "pre" or "style" => true,
+            "search" or "section" or "source" or "summary" or "table" or "tbody" or "td" or
+            "tfoot" or "th" or "thead" or "title" or "tr" or "track" or "ul" or
+            "script" or "pre" or "style" or "textarea" => true,
          _ => false
       };
    }
