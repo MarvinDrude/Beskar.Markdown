@@ -17,6 +17,8 @@
    ·
    <a href="#features">Features</a>
    ·
+   <a href="#direct-utf-8-output">Direct UTF-8</a>
+   ·
    <a href="#frontmatter-parsing">Frontmatter</a>
    ·
    <a href="#sluggable-headers">Sluggable Headers</a>
@@ -49,7 +51,7 @@
 - **Low Allocation**: Minimizes pressure on the Garbage Collector by using stack-allocated buffers and pooling where possible.
 - **Modern C#**: Built for modern .NET, taking advantage of the latest language and runtime optimizations.
 - **Simplicity**: A clean, easy-to-use API that gets the job done without unnecessary complexity.
-- **Tests**: 1,770 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 1,791 passing tests (652 **CommonMark** Spec Tests)
 
 ## Motivation
 
@@ -79,10 +81,11 @@ Console.WriteLine(html);
 - **Modern**: Built for modern .NET, taking advantage of the latest language and runtime optimizations.
 - **Easy to Use**: A clean, intuitive API that makes Markdown processing straightforward.
 - **Extensible**: Easily add support for new Markdown features or extensions.
+- **Direct UTF-8 Output**: Render HTML or plain text directly to `IBufferWriter<byte>`, `Stream`, `Span<byte>`, or `byte[]` without intermediate `string` allocations (supports all extensions, variables, sanitizers, and contextual rendering).
 - **Frontmatter**: Built-in support for parsing document frontmatter.
 - **Sluggable Headers**: Automatically generate `id` attributes for headers.
 - **Advanced**: Supports contextual rendering
-- **Tests**: 1,770 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 1,791 passing tests (652 **CommonMark** Spec Tests)
 
 ### Currently Supported Blocks & Inlines
 - **Blocks**:
@@ -107,8 +110,37 @@ Console.WriteLine(html);
     - Strikethrough
     - Images
 
-### Future Plans
-- [ ] In memory assembly baking
+## Direct UTF-8 Output
+
+When writing directly to HTTP responses (`HttpResponse.BodyWriter` / `PipeWriter`), streams, or pooled byte buffers, you can skip allocating an intermediate UTF-16 `string` completely. All UTF-8 methods work identically to `ToHtml` / `ToPlainText` and support custom extensions, code block interceptors, sanitizers, frontmatter, sluggable headers, and template variables.
+
+```csharp
+using System.Buffers;
+using Beskar.Markdown;
+
+string markdown = "# Hello **UTF-8** 🚀";
+
+// Zero-allocation write directly to an IBufferWriter<byte> (e.g. ASP.NET Core BodyWriter / PipeWriter)
+var buffer = new ArrayBufferWriter<byte>();
+int bytesWritten = BeMarkdown.WriteHtmlUtf8(markdown, buffer);
+
+// Write directly to any Stream (uses stackalloc / ArrayPool chunks)
+using var stream = new MemoryStream();
+BeMarkdown.WriteHtmlUtf8(markdown, stream);
+
+// Write directly into a caller-provided Span<byte>
+Span<byte> stackBuf = stackalloc byte[256];
+if (BeMarkdown.TryWriteHtmlUtf8(markdown, stackBuf, out int written))
+{
+    ReadOnlySpan<byte> utf8Html = stackBuf[..written];
+}
+
+// Or get an exact-sized UTF-8 byte[] (no intermediate string)
+byte[] htmlUtf8 = BeMarkdown.ToHtmlUtf8(markdown);
+byte[] plainUtf8 = BeMarkdown.ToPlainTextUtf8(markdown);
+```
+
+Contextual (`WriteContextualHtmlUtf8`, `TryWriteContextualHtmlUtf8`, `ToContextualHtmlUtf8`), plain-text (`WritePlainTextUtf8`, `TryWritePlainTextUtf8`, `ToPlainTextUtf8`), and metadata-preserving (`ParseUtf8`, `ParseContextualUtf8`) overloads are also available.
 
 ## ⚠️ Security Warning
 

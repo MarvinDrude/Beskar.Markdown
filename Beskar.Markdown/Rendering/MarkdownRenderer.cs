@@ -1,4 +1,6 @@
+using System.Buffers;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Rendering.Common;
 using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Rendering;
@@ -46,6 +48,145 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
       {
          Render(context, in nodes, options, ref writer);
          return writer.ToString();
+      }
+      finally
+      {
+         writer.Dispose();
+      }
+   }
+
+   public int RenderToUtf8<TData>(
+      MarkdownContext<TData> context,
+      scoped in ReadOnlySpan<MarkdownNode> nodes,
+      RenderOptions options,
+      IBufferWriter<byte> destination)
+   {
+      ArgumentNullException.ThrowIfNull(destination);
+
+      if (nodes.IsEmpty)
+      {
+         return options.SanitizerFunc is not null
+            ? Utf8RenderHelper.WriteToBufferWriter(options.SanitizerFunc(ReadOnlySpan<char>.Empty).AsSpan(), destination)
+            : 0;
+      }
+
+      var initialCharBufferLength = Math.Clamp(_rawText.Length * 2, 128, 1024);
+      var writer = new TextWriterIndentSlim(stackalloc char[initialCharBufferLength], stackalloc char[8]);
+
+      try
+      {
+         Render(context, in nodes, options, ref writer);
+
+         var outputChars = options.SanitizerFunc is not null
+            ? options.SanitizerFunc(writer.WrittenSpan).AsSpan()
+            : writer.WrittenSpan;
+
+         return Utf8RenderHelper.WriteToBufferWriter(outputChars, destination);
+      }
+      finally
+      {
+         writer.Dispose();
+      }
+   }
+
+   public int RenderToUtf8<TData>(
+      MarkdownContext<TData> context,
+      scoped in ReadOnlySpan<MarkdownNode> nodes,
+      RenderOptions options,
+      Stream destination)
+   {
+      ArgumentNullException.ThrowIfNull(destination);
+
+      if (nodes.IsEmpty)
+      {
+         return options.SanitizerFunc is not null
+            ? Utf8RenderHelper.WriteToStream(options.SanitizerFunc(ReadOnlySpan<char>.Empty).AsSpan(), destination)
+            : 0;
+      }
+
+      var initialCharBufferLength = Math.Clamp(_rawText.Length * 2, 128, 1024);
+      var writer = new TextWriterIndentSlim(stackalloc char[initialCharBufferLength], stackalloc char[8]);
+
+      try
+      {
+         Render(context, in nodes, options, ref writer);
+
+         var outputChars = options.SanitizerFunc is not null
+            ? options.SanitizerFunc(writer.WrittenSpan).AsSpan()
+            : writer.WrittenSpan;
+
+         return Utf8RenderHelper.WriteToStream(outputChars, destination);
+      }
+      finally
+      {
+         writer.Dispose();
+      }
+   }
+
+   public bool TryRenderToUtf8<TData>(
+      MarkdownContext<TData> context,
+      scoped in ReadOnlySpan<MarkdownNode> nodes,
+      RenderOptions options,
+      Span<byte> destination,
+      out int bytesWritten)
+   {
+      if (nodes.IsEmpty)
+      {
+         if (options.SanitizerFunc is not null)
+         {
+            return Utf8RenderHelper.TryWriteToSpan(
+               options.SanitizerFunc(ReadOnlySpan<char>.Empty).AsSpan(),
+               destination,
+               out bytesWritten);
+         }
+
+         bytesWritten = 0;
+         return true;
+      }
+
+      var initialCharBufferLength = Math.Clamp(_rawText.Length * 2, 128, 1024);
+      var writer = new TextWriterIndentSlim(stackalloc char[initialCharBufferLength], stackalloc char[8]);
+
+      try
+      {
+         Render(context, in nodes, options, ref writer);
+
+         var outputChars = options.SanitizerFunc is not null
+            ? options.SanitizerFunc(writer.WrittenSpan).AsSpan()
+            : writer.WrittenSpan;
+
+         return Utf8RenderHelper.TryWriteToSpan(outputChars, destination, out bytesWritten);
+      }
+      finally
+      {
+         writer.Dispose();
+      }
+   }
+
+   public byte[] RenderToUtf8Bytes<TData>(
+      MarkdownContext<TData> context,
+      scoped in ReadOnlySpan<MarkdownNode> nodes,
+      RenderOptions options)
+   {
+      if (nodes.IsEmpty)
+      {
+         return options.SanitizerFunc is not null
+            ? Utf8RenderHelper.EncodeToArray(options.SanitizerFunc(ReadOnlySpan<char>.Empty).AsSpan())
+            : [];
+      }
+
+      var initialCharBufferLength = Math.Clamp(_rawText.Length * 2, 128, 1024);
+      var writer = new TextWriterIndentSlim(stackalloc char[initialCharBufferLength], stackalloc char[8]);
+
+      try
+      {
+         Render(context, in nodes, options, ref writer);
+
+         var outputChars = options.SanitizerFunc is not null
+            ? options.SanitizerFunc(writer.WrittenSpan).AsSpan()
+            : writer.WrittenSpan;
+
+         return Utf8RenderHelper.EncodeToArray(outputChars);
       }
       finally
       {

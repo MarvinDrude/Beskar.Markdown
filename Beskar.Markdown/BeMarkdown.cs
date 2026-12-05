@@ -8,7 +8,7 @@ using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown;
 
-public static class BeMarkdown
+public static partial class BeMarkdown
 {
    public const int BuiltInNodeTypeValueOffset = (int)NodeType.Variable + 1;
 
