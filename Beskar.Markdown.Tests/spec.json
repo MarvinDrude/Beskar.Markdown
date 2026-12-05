@@ -193,7 +193,7 @@
   },
   {
     "markdown": "&nbsp; &amp; &copy; &AElig; &Dcaron;\n&frac34; &HilbertSpace; &DifferentialD;\n&ClockwiseContourIntegral; &ngE;\n",
-    "html": "<p>  &amp; © Æ Ď\n¾ ℋ ⅆ\n∲ ≧̸</p>\n",
+    "html": "<p>\u00a0 &amp; © Æ Ď\n¾ ℋ ⅆ\n∲ ≧̸</p>\n",
     "example": 25,
     "start_line": 649,
     "end_line": 657,
@@ -2816,8 +2816,8 @@
     "section": "Emphasis and strong emphasis"
   },
   {
-    "markdown": "* a *\n",
-    "html": "<p>* a *</p>\n",
+    "markdown": "*\u00a0a\u00a0*\n",
+    "html": "<p>*\u00a0a\u00a0*</p>\n",
     "example": 353,
     "start_line": 6338,
     "end_line": 6342,

@@ -49,7 +49,7 @@
 - **Low Allocation**: Minimizes pressure on the Garbage Collector by using stack-allocated buffers and pooling where possible.
 - **Modern C#**: Built for modern .NET, taking advantage of the latest language and runtime optimizations.
 - **Simplicity**: A clean, easy-to-use API that gets the job done without unnecessary complexity.
-- **Tests**: 1,009 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 1,114 passing tests (652 **CommonMark** Spec Tests)
 
 ## Motivation
 
@@ -82,7 +82,7 @@ Console.WriteLine(html);
 - **Frontmatter**: Built-in support for parsing document frontmatter.
 - **Sluggable Headers**: Automatically generate `id` attributes for headers.
 - **Advanced**: Supports contextual rendering
-- **Tests**: 1,009 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 1,114 passing tests (652 **CommonMark** Spec Tests)
 
 ### Currently Supported Blocks & Inlines
 - **Blocks**:
@@ -419,30 +419,24 @@ public sealed class EmojiInlineExtension : BaseInlineExtension
       public char TriggerAltChar => '.';
 
       public bool TryMatch<TData>(
-         ref InlineState<TData> state, 
-         int parentIndex, 
-         ref BufferWriter<MarkdownNode> writer, 
+         ref InlineState<TData> state,
+         int parentIndex,
+         ref MarkdownNodeArena arena,
          scoped ref InlineParser<TData> parser,
          ParserOptions options)
       {
-         if (state.RemainingText.Length < _identifier.Length) 
+         if (state.RemainingText.Length < _identifier.Length)
             return false;
-         
+
          if (!state.RemainingText.StartsWith(_identifier))
             return false;
 
-         var nodeIndex = writer.WrittenSpan.Length;
-         writer.Add(new MarkdownNode()
-         {
-            Type = (NodeType)SupportedTypeValue,
-            TextSpan = new TextSpan(state.GlobalOffset, _identifier.Length),
-            
-            NextSiblingIndex = -1,
-            FirstChildIndex = -1,
-            LastChildIndex = -1
-         });
-         
-         parser.LinkInlineNode(ref writer, parentIndex, nodeIndex);
+         var node = MarkdownNode.Create(
+            (NodeType)SupportedTypeValue,
+            new TextSpan(state.GlobalOffset, _identifier.Length));
+         var nodeIndex = arena.Add(in node);
+
+         parser.LinkInlineNode(ref arena, parentIndex, nodeIndex);
          state.Advance(_identifier.Length);
          return true;
       }
@@ -509,46 +503,43 @@ public sealed class RedBlockExtension : BaseBlockExtension
       public int Priority => 10; // low priority
       public int SupportedTypeValue => _targetTypeValue;
       
-      public int TryMatch<TData>(ref LineState<TData> state, int parentIndex, ref BufferWriter<MarkdownNode> writer)
+      public int TryMatch<TData>(
+         ref LineState<TData> state,
+         in BlockMatchContext matchContext,
+         ref MarkdownNodeArena arena)
       {
          if (state.IsBlank || state.LeadingSpaces > 0)
          {
             return -1;
          }
-         
-         if (state.FirstChar != '+' && state.RawLine.Length < _identifier.Length)
+
+         if (state.FirstChar != '+' || state.RawLine.Length < _identifier.Length)
          {
             return -1;
          }
-         
+
          if (!state.RawLine.StartsWith(_identifier))
          {
             return -1;
          }
-         
-         var nodeIndex = writer.WrittenSpan.Length;
-         writer.Add(new MarkdownNode()
-         {
-            Type = (NodeType)SupportedTypeValue,
-            TextSpan = new TextSpan(-1, 0),
-            
-            FirstChildIndex = -1,
-            NextSiblingIndex = -1,
-            LastChildIndex = -1
-         });
 
+         var nodeIndex = arena.AddNode((NodeType)SupportedTypeValue, new TextSpan(-1, 0));
          state.ConsumeRest();
          return nodeIndex;
       }
 
-      public bool CanContinue<TData>(ref MarkdownNode node, ref LineState<TData> state, ref BufferWriter<MarkdownNode> writer)
+      public bool CanContinue<TData>(
+         int nodeIndex,
+         ref LineState<TData> state,
+         ref MarkdownNodeArena arena)
       {
          // simple example only an empty line can stop the block
          if (state.IsBlank)
          {
             return false;
          }
-         
+
+         ref var node = ref arena.GetRef(nodeIndex);
          if (node.TextSpan.Start == -1)
          {
             node.TextSpan = new TextSpan(state.GlobalOffset, state.RawLine.Length);

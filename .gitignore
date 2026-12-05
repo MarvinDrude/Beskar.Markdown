@@ -364,41 +364,12 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 
-## Build Results
-[Dd]ebug/
-[Dd]ebugPublic/
-[Rr]elease/
-x64/
-x86/
-bld/
-[Bb]in/
-[Oo]bj/
-
-## Visual Studio Metadata
-.vs/
-*.user
-*.userosscache
-*.sln.docstates
-
 ## JetBrains Rider Metadata
 .idea/
 *.sln.iml
 *.idea.projectname
 
-## User-specific files
-*.suo
-*.user
-*.userosscache
-*.sln.docstates
-*.shellcheckrc
-
-## NuGet Packages
-*.nupkg
-# Restore packages within the project
-node_modules/
-/packages/
-!**/packages/build/
-
-## OS Generated Files
+# macOS / Windows metadata
 .DS_Store
 Thumbs.db
+nupkgs/
