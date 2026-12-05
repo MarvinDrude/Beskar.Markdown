@@ -620,3 +620,45 @@ Here is a comparison with other .NET Markdown libraries (BenchmarkDotNet v0.16.0
 | CommonMark.Net  | Test 2     |      54,766.4 ns |    2 |         - |         - |         - |   257456 B |
 | MarkdownSharp   | Test 2     |     741,851.6 ns |    4 |         - |         - |         - |  1121367 B |
 
+### Direct UTF-8 Output vs. Two-Step (`ToHtml` + `Encoding.UTF8.GetBytes`)
+
+Comparing direct UTF-8 rendering (`BeMarkdown.WriteHtmlUtf8` into a reusable `ArrayBufferWriter<byte>`, and `BeMarkdown.ToHtmlUtf8` returning `byte[]`) against the standard two-step `ToHtml` + `Encoding.UTF8.GetBytes(html.AsSpan(), bufferWriter)` pipeline (same machine, BenchmarkDotNet v0.16.0-preview.2, .NET 11.0.0):
+
+| Method                                 | Categories | Mean             | Rank | Gen0      | Gen1      | Gen2      | Allocated  |
+|--------------------------------------- |----------- |-----------------:|-----:|----------:|----------:|----------:|-----------:|
+| Beskar.Markdown (Direct IBufferWriter) | Bigger     |      10,128.9 ns |    1 |         - |         - |         - |          - |
+| Beskar.Markdown (Direct byte[])        | Bigger     |      10,249.2 ns |    1 |         - |         - |         - |     2208 B |
+| Beskar.Markdown (ToHtml + UTF8)        | Bigger     |      10,325.8 ns |    1 |         - |         - |         - |     4384 B |
+| Markdig (ToHtml + UTF8)                | Bigger     |      20,143.0 ns |    2 |         - |         - |         - |    37216 B |
+| CommonMark.Net (Convert + UTF8)        | Bigger     |      11,156.2 ns |    1 |         - |         - |         - |    65664 B |
+| MarkdownSharp (Transform + UTF8)       | Bigger     |     162,412.5 ns |    3 |         - |         - |         - |   270753 B |
+|                                        |            |                  |      |           |           |           |            |
+| Beskar.Markdown (Direct IBufferWriter) | Full Spec  |     625,009.4 ns |    1 |         - |         - |         - |          - |
+| Beskar.Markdown (Direct byte[])        | Full Spec  |     656,989.8 ns |    1 |         - |         - |         - |   229696 B |
+| Beskar.Markdown (ToHtml + UTF8)        | Full Spec  |     706,464.1 ns |    1 |   31.2500 |   31.2500 |   31.2500 |   458762 B |
+| Markdig (ToHtml + UTF8)                | Full Spec  |   1,922,924.2 ns |    2 |  125.0000 |   93.7500 |   93.7500 |  2077363 B |
+| CommonMark.Net (Convert + UTF8)        | Full Spec  |   1,877,524.2 ns |    2 |  125.0000 |   93.7500 |   93.7500 |  3153967 B |
+| MarkdownSharp (Transform + UTF8)       | Full Spec  | 376,852,800.8 ns |    3 | 1656.2500 | 1562.5000 | 1468.7500 | 15775115 B |
+|                                        |            |                  |      |           |           |           |            |
+| Beskar.Markdown (Direct IBufferWriter) | Small      |         320.8 ns |    1 |         - |         - |         - |          - |
+| Beskar.Markdown (Direct byte[])        | Small      |         402.1 ns |    1 |         - |         - |         - |       64 B |
+| Beskar.Markdown (ToHtml + UTF8)        | Small      |         366.4 ns |    1 |         - |         - |         - |      104 B |
+| Markdig (ToHtml + UTF8)                | Small      |         789.1 ns |    3 |         - |         - |         - |     1144 B |
+| CommonMark.Net (Convert + UTF8)        | Small      |         564.6 ns |    2 |         - |         - |         - |    11488 B |
+| MarkdownSharp (Transform + UTF8)       | Small      |       1,994.5 ns |    4 |         - |         - |         - |     2648 B |
+|                                        |            |                  |      |           |           |           |            |
+| Beskar.Markdown (Direct IBufferWriter) | Test 1     |      10,080.5 ns |    1 |         - |         - |         - |       24 B |
+| Beskar.Markdown (Direct byte[])        | Test 1     |       9,957.8 ns |    1 |         - |         - |         - |     3632 B |
+| Beskar.Markdown (ToHtml + UTF8)        | Test 1     |      10,365.6 ns |    1 |         - |         - |         - |     7200 B |
+| Markdig (ToHtml + UTF8)                | Test 1     |      20,364.8 ns |    2 |         - |         - |         - |    36864 B |
+| CommonMark.Net (Convert + UTF8)        | Test 1     |      11,410.2 ns |    1 |         - |         - |         - |    70280 B |
+| MarkdownSharp (Transform + UTF8)       | Test 1     |     185,881.2 ns |    3 |         - |         - |         - |   284280 B |
+|                                        |            |                  |      |           |           |           |            |
+| Beskar.Markdown (Direct IBufferWriter) | Test 2     |      42,621.9 ns |    1 |         - |         - |         - |      432 B |
+| Beskar.Markdown (Direct byte[])        | Test 2     |      42,790.6 ns |    1 |         - |         - |         - |    14160 B |
+| Beskar.Markdown (ToHtml + UTF8)        | Test 2     |      43,118.8 ns |    1 |         - |         - |         - |    27864 B |
+| Markdig (ToHtml + UTF8)                | Test 2     |      91,093.8 ns |    2 |         - |         - |         - |   160872 B |
+| CommonMark.Net (Convert + UTF8)        | Test 2     |      48,477.1 ns |    1 |         - |         - |         - |   257456 B |
+| MarkdownSharp (Transform + UTF8)       | Test 2     |     744,357.0 ns |    3 |         - |         - |         - |  1121312 B |
+
+
