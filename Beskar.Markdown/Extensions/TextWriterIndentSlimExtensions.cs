@@ -2,41 +2,61 @@ using System.Buffers;
 using System.Text;
 using Beskar.Markdown.Parsing.Utils;
 using Beskar.Markdown.Utils;
-using Beskar.Memory.Buffers;
 using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Extensions;
 
 public static class TextWriterIndentSlimExtensions
 {
-   private static readonly SearchValues<char> UrlSearchValues =
-      SearchValues.Create(' ', '"', '\'', '<', '>', '[', ']', '\\', '`', '&');
+   private static readonly SearchValues<char> DecodeSearchValues =
+      SearchValues.Create('\\', '&');
+
+   private static readonly SearchValues<char> DecodeAndEncodeSearchValues =
+      SearchValues.Create('\\', '&', '<', '>', '"');
+
+   private static readonly SearchValues<char> DecodeAndEncodeWithAposSearchValues =
+      SearchValues.Create('\\', '&', '<', '>', '"', '\'');
+
+   private static readonly SearchValues<char> UrlSpecialSearchValues =
+      SearchValues.Create(' ', '"', '\'', '<', '>', '[', ']', '\\', '`', '&', '|', '^');
 
    extension(ref TextWriterIndentSlim writer)
    {
       public void WriteHtmlDecoded(scoped ReadOnlySpan<char> text)
       {
          if (text.IsEmpty) return;
+
+         var first = text.IndexOfAny(DecodeSearchValues);
+         if (first == -1)
+         {
+            writer.Write(text);
+            return;
+         }
+
          var lastIndex = 0;
          Span<char> decodedBuffer = stackalloc char[2];
          Span<char> charBuffer = stackalloc char[1];
 
-         for (var i = 0; i < text.Length; i++)
+         var i = first;
+         while (i < text.Length)
          {
-            var c = text[i];
+            var rel = text[i..].IndexOfAny(DecodeSearchValues);
+            if (rel == -1) break;
+            i += rel;
 
+            var c = text[i];
             if (c == '\\' && i + 1 < text.Length)
             {
                var next = text[i + 1];
-               if (LinkUtils.IsAsciiPunctuation(next))
+               if (CharClassifier.IsAsciiPunctuation(next))
                {
                   if (i > lastIndex) writer.Write(text[lastIndex..i]);
 
                   charBuffer[0] = next;
                   writer.Write(charBuffer);
 
-                  i++;
-                  lastIndex = i + 1;
+                  i += 2;
+                  lastIndex = i;
                   continue;
                }
             }
@@ -44,110 +64,132 @@ public static class TextWriterIndentSlimExtensions
             {
                if (SpanUtils.TryParseEntity(text[i..], decodedBuffer, out var decoded, out var consumed))
                {
-                  if (i > lastIndex)
-                     writer.Write(text[lastIndex..i]);
+                  if (i > lastIndex) writer.Write(text[lastIndex..i]);
 
                   writer.Write(decoded);
 
-                  i += consumed - 1;
-                  lastIndex = i + 1;
+                  i += consumed;
+                  lastIndex = i;
                   continue;
                }
             }
+
+            i++;
          }
 
          if (lastIndex < text.Length)
+         {
             writer.Write(text[lastIndex..]);
+         }
       }
 
       public void WriteHtmlDecodedAndEncoded(scoped ReadOnlySpan<char> text, bool encodeApostrophe = true)
       {
          if (text.IsEmpty) return;
+
+         var searchValues = encodeApostrophe
+            ? DecodeAndEncodeWithAposSearchValues
+            : DecodeAndEncodeSearchValues;
+
+         var first = text.IndexOfAny(searchValues);
+         if (first == -1)
+         {
+            writer.Write(text);
+            return;
+         }
+
          var lastIndex = 0;
          Span<char> decodedBuffer = stackalloc char[2];
 
-         for (var i = 0; i < text.Length; i++)
+         var i = first;
+         while (i < text.Length)
          {
+            var rel = text[i..].IndexOfAny(searchValues);
+            if (rel == -1) break;
+            i += rel;
+
             var c = text[i];
 
             if (c == '\\' && i + 1 < text.Length)
             {
                var next = text[i + 1];
-               if (LinkUtils.IsAsciiPunctuation(next))
+               if (CharClassifier.IsAsciiPunctuation(next))
                {
                   if (i > lastIndex) writer.Write(text[lastIndex..i]);
 
-                  writer.WriteCharHtmlEncoded(next);
+                  writer.WriteCharHtmlEncoded(next, encodeApostrophe);
 
-                  i++;
-                  lastIndex = i + 1;
+                  i += 2;
+                  lastIndex = i;
                   continue;
                }
+
+               i++;
+               continue;
             }
-            else if (c == '&')
+
+            if (c == '&')
             {
                if (SpanUtils.TryParseEntity(text[i..], decodedBuffer, out var decoded, out var consumed))
                {
-                  if (i > lastIndex)
-                     writer.Write(text[lastIndex..i]);
+                  if (i > lastIndex) writer.Write(text[lastIndex..i]);
 
-                  writer.WriteHtmlDecodedEntityEncoded(decoded);
+                  writer.WriteHtmlDecodedEntityEncoded(decoded, encodeApostrophe);
 
-                  i += consumed - 1;
-                  lastIndex = i + 1;
+                  i += consumed;
+                  lastIndex = i;
                   continue;
                }
             }
 
-            // Normal encoding logic for non-entity characters
-            ReadOnlySpan<char> entity = GetEntity(c);
+            ReadOnlySpan<char> entity = c switch
+            {
+               '<' => "&lt;",
+               '>' => "&gt;",
+               '&' => "&amp;",
+               '"' => "&quot;",
+               '\'' when encodeApostrophe => "&#39;",
+               _ => []
+            };
 
             if (!entity.IsEmpty)
             {
                if (i > lastIndex) writer.Write(text[lastIndex..i]);
                writer.Write(entity);
-
                lastIndex = i + 1;
             }
+
+            i++;
          }
 
          if (lastIndex < text.Length)
-            writer.Write(text[lastIndex..]);
-         return;
-
-         ReadOnlySpan<char> GetEntity(char c) => c switch
          {
-            '<' => "&lt;",
-            '>' => "&gt;",
-            '&' => "&amp;",
-            '"' => "&quot;",
-            '\'' when encodeApostrophe => "&#39;",
-            _ => []
-         };
+            writer.Write(text[lastIndex..]);
+         }
       }
 
-      private void WriteCharHtmlEncoded(char c)
+      private void WriteCharHtmlEncoded(char c, bool encodeApostrophe)
       {
-         Span<char> buffer = stackalloc char[1];
-
          switch (c)
          {
             case '<': writer.Write("&lt;"); break;
             case '>': writer.Write("&gt;"); break;
             case '"': writer.Write("&quot;"); break;
             case '&': writer.Write("&amp;"); break;
+            case '\'' when encodeApostrophe: writer.Write("&#39;"); break;
             default:
+               Span<char> buffer = stackalloc char[1];
                buffer[0] = c;
                writer.Write(buffer);
                break;
          }
       }
 
-      private void WriteHtmlDecodedEntityEncoded(scoped ReadOnlySpan<char> text)
+      private void WriteHtmlDecodedEntityEncoded(scoped ReadOnlySpan<char> text, bool encodeApostrophe)
       {
-         foreach (var c in text)
+         for (var i = 0; i < text.Length; i++)
          {
-            writer.WriteCharHtmlEncoded(c);
+            writer.WriteCharHtmlEncoded(text[i], encodeApostrophe);
          }
       }
 
@@ -155,7 +197,6 @@ public static class TextWriterIndentSlimExtensions
          scoped ReadOnlySpan<char> text, bool processEscapes = true, bool multiLine = false)
       {
          if (text.IsEmpty) return;
-         Span<char> decodedBuffer = stackalloc char[2];
 
          var firstIndex = TextWriterIndentSlim.FindFirstUrlEncodingIndex(text);
          if (firstIndex == -1)
@@ -164,29 +205,31 @@ public static class TextWriterIndentSlimExtensions
             return;
          }
 
+         Span<char> decodedBuffer = stackalloc char[2];
          var lastIndex = 0;
-         for (var i = 0; i < text.Length; i++)
+
+         for (var i = firstIndex; i < text.Length; i++)
          {
             var c = text[i];
+
             if (processEscapes && c == '\\' && i + 1 < text.Length)
             {
                var next = text[i + 1];
-               if (TextWriterIndentSlim.IsEscapable(next))
+               if (CharClassifier.IsAsciiPunctuation(next))
                {
                   if (i > lastIndex)
                   {
                      writer.Write(text[lastIndex..i]);
                   }
 
-                  writer.Write(text.Slice(i + 1, 1));
+                  TextWriterIndentSlim.WriteUrlSingleChar(ref writer, next);
 
                   i++;
                   lastIndex = i + 1;
-
                   continue;
                }
             }
-            else if (c == '&')
+            else if (c == '&' && processEscapes)
             {
                if (SpanUtils.TryParseEntity(text[i..], decodedBuffer, out var decoded, out var consumed))
                {
@@ -195,61 +238,44 @@ public static class TextWriterIndentSlimExtensions
                      writer.Write(text[lastIndex..i]);
                   }
 
-                  TextWriterIndentSlim.WriteUrlEncoded(ref writer, decoded);
+                  TextWriterIndentSlim.WriteUrlEncodedDecodedSpan(ref writer, decoded);
                   i += consumed - 1;
                   lastIndex = i + 1;
-
                   continue;
                }
             }
 
-            ReadOnlySpan<char> encoded = c switch
+            if (TextWriterIndentSlim.TryGetUrlAsciiEncoding(c, out var encoded))
             {
-               ' ' => "%20",
-               '"' => "%22",
-               '\'' => "%27",
-               '<' => "%3C",
-               '>' => "%3E",
-               '&' => "&amp;",
-               '[' => "%5B",
-               ']' => "%5D",
-               '\\' => "%5C",
-               '`' => "%60",
-               _ => []
-            };
-
-            if (encoded.IsEmpty)
-            {
-               if (c > 0x7F)
+               if (i > lastIndex)
                {
-                  if (i > lastIndex)
-                  {
-                     writer.Write(text[lastIndex..i]);
-                  }
-
-                  if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
-                  {
-                     TextWriterIndentSlim.WriteUrlEncodedCodePoint(ref writer, char.ConvertToUtf32(c, text[i + 1]));
-                     i++;
-                  }
-                  else
-                  {
-                     TextWriterIndentSlim.WriteUrlEncodedChar(ref writer, c);
-                  }
-
-                  lastIndex = i + 1;
+                  writer.Write(text[lastIndex..i]);
                }
 
+               writer.Write(encoded);
+               lastIndex = i + 1;
                continue;
             }
 
-            if (i > lastIndex)
+            if (c < 0x20 || c >= 0x7F)
             {
-               writer.Write(text[lastIndex..i]);
-            }
+               if (i > lastIndex)
+               {
+                  writer.Write(text[lastIndex..i]);
+               }
 
-            writer.Write(encoded);
-            lastIndex = i + 1;
+               if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+               {
+                  TextWriterIndentSlim.WriteUrlEncodedCodePoint(ref writer, char.ConvertToUtf32(c, text[i + 1]));
+                  i++;
+               }
+               else
+               {
+                  TextWriterIndentSlim.WriteUrlEncodedChar(ref writer, c);
+               }
+
+               lastIndex = i + 1;
+            }
          }
 
          if (lastIndex < text.Length)
@@ -260,37 +286,75 @@ public static class TextWriterIndentSlimExtensions
 
       private static int FindFirstUrlEncodingIndex(ReadOnlySpan<char> text)
       {
-         var index = text.IndexOfAny(UrlSearchValues);
-         if (index != -1)
-         {
-            return index;
-         }
+         var index = text.IndexOfAny(UrlSpecialSearchValues);
 
-         for (var i = 0; i < text.Length; i++)
+         var limit = index == -1 ? text.Length : index;
+         for (var i = 0; i < limit; i++)
          {
-            if (text[i] > 0x7F)
+            var c = text[i];
+            if (c < 0x20 || c >= 0x7F)
             {
                return i;
             }
          }
 
-         return -1;
+         return index;
       }
 
-      private static void WriteUrlEncodedChar(ref TextWriterIndentSlim output, char c)
+      private static bool TryGetUrlAsciiEncoding(char c, out ReadOnlySpan<char> encoded)
       {
-         var codePoint = char.IsSurrogate(c)
-            ? Rune.ReplacementChar.Value
-            : c;
+         encoded = c switch
+         {
+            ' ' => "%20",
+            '"' => "%22",
+            '\'' => "%27",
+            '<' => "%3C",
+            '>' => "%3E",
+            '&' => "&amp;",
+            '[' => "%5B",
+            ']' => "%5D",
+            '\\' => "%5C",
+            '^' => "%5E",
+            '`' => "%60",
+            '|' => "%7C",
+            _ => []
+         };
 
-         TextWriterIndentSlim.WriteUrlEncodedCodePoint(ref output, codePoint);
+         return !encoded.IsEmpty;
       }
 
-      private static void WriteUrlEncoded(ref TextWriterIndentSlim output, scoped ReadOnlySpan<char> text)
+      private static void WriteUrlSingleChar(ref TextWriterIndentSlim output, char c)
+      {
+         if (TextWriterIndentSlim.TryGetUrlAsciiEncoding(c, out var encoded))
+         {
+            output.Write(encoded);
+            return;
+         }
+
+         if (c < 0x20 || c >= 0x7F)
+         {
+            TextWriterIndentSlim.WriteUrlEncodedChar(ref output, c);
+            return;
+         }
+
+         Span<char> ch = stackalloc char[1];
+         ch[0] = c;
+         output.Write(ch);
+      }
+
+      private static void WriteUrlEncodedDecodedSpan(ref TextWriterIndentSlim output, scoped ReadOnlySpan<char> text)
       {
          var i = 0;
          while (i < text.Length)
          {
+            var c = text[i];
+            if (c <= 0x7F)
+            {
+               TextWriterIndentSlim.WriteUrlSingleChar(ref output, c);
+               i++;
+               continue;
+            }
+
             if (Rune.DecodeFromUtf16(text[i..], out var rune, out var charsConsumed) == OperationStatus.Done)
             {
                TextWriterIndentSlim.WriteUrlEncodedCodePoint(ref output, rune.Value);
@@ -303,38 +367,35 @@ public static class TextWriterIndentSlimExtensions
          }
       }
 
+      private static void WriteUrlEncodedChar(ref TextWriterIndentSlim output, char c)
+      {
+         var codePoint = char.IsSurrogate(c)
+            ? Rune.ReplacementChar.Value
+            : c;
+
+         TextWriterIndentSlim.WriteUrlEncodedCodePoint(ref output, codePoint);
+      }
+
       private static void WriteUrlEncodedCodePoint(ref TextWriterIndentSlim output, int codePoint)
       {
          Span<byte> utf8 = stackalloc byte[4];
          var byteCount = new Rune(codePoint).EncodeToUtf8(utf8);
-         
+
          const string hex = "0123456789ABCDEF";
-         
+
          Span<char> encoded = stackalloc char[12];
          var outputIndex = 0;
 
          for (var i = 0; i < byteCount; i++)
          {
             var b = utf8[i];
-            
+
             encoded[outputIndex++] = '%';
             encoded[outputIndex++] = hex[b >> 4];
             encoded[outputIndex++] = hex[b & 0x0F];
          }
 
          output.Write(encoded[..outputIndex]);
-      }
-
-      private static bool IsEscapable(char c)
-      {
-         return c switch
-         {
-            '\\' or '`' or '*' or '_' or '{' or '}' or '[' or ']' or
-               '(' or ')' or '#' or '+' or '-' or '.' or '!' or '>' or
-               '"' or '\'' or '$' or '%' or '&' or ',' or '/' or ':' or
-               ';' or '<' or '=' or '?' or '@' or '^' or '|' or '~' => true,
-            _ => false
-         };
       }
    }
 }
