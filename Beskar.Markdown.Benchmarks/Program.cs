@@ -5,7 +5,7 @@ using Beskar.Markdown.Rendering;
 
 #if !DEBUG 
 
-BenchmarkRunner.Run<ComparisonBenchmark>();
+BenchmarkRunner.Run<ComparisonBenchmark>(args: args);
 
 #else
 
