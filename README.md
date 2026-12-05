@@ -558,23 +558,33 @@ public sealed class RedBlockExtension : BaseBlockExtension
 
 ## Benchmark Results
 
-Beskar.Markdown is designed to be fast and leaner than existing solutions. 
-Here is a comparison with some other libraries (especially when it comes to memory usage):
+Beskar.Markdown is designed to be fast and leaner than existing solutions.
+Here is a comparison with other .NET Markdown libraries (BenchmarkDotNet v0.16.0-preview.2, .NET 11.0.0, AMD Ryzen 9 9950X3D2):
 
-| Method          | Categories | Mean           | Rank | Gen0      | Gen1      | Gen2      | Allocated  |
-|---------------- |----------- |---------------:|-----:|----------:|----------:|----------:|-----------:|
-| Markdig         | Bigger     |     222.117 us |    2 |         - |         - |         - |    37256 B |
-| Beskar.Markdown | Bigger     |      95.211 us |    1 |         - |         - |         - |     5288 B |
-| CommonMark.Net  | Bigger     |      86.785 us |    1 |         - |         - |         - |    66024 B |
-| MarkdownSharp   | Bigger     |     429.370 us |    3 |         - |         - |         - |   273996 B |
-|                 |            |                |      |           |           |           |            |
-| Markdig         | Full Spec  |   1,919.994 us |    3 |  125.0000 |  125.0000 |  125.0000 |  2077013 B |
-| Beskar.Markdown | Full Spec  |   1,302.109 us |    1 |   31.2500 |   31.2500 |   31.2500 |   437967 B |
-| CommonMark.Net  | Full Spec  |   1,577.537 us |    2 |  125.0000 |  125.0000 |  125.0000 |  3153930 B |
-| MarkdownSharp   | Full Spec  | 346,914.621 us |    4 | 1656.2500 | 1625.0000 | 1468.7500 | 15909676 B |
-|                 |            |                |      |           |           |           |            |
-| Markdig         | Small      |       5.425 us |    3 |         - |         - |         - |     1144 B |
-| Beskar.Markdown | Small      |       2.736 us |    2 |         - |         - |         - |      504 B |
-| CommonMark.Net  | Small      |       1.768 us |    1 |         - |         - |         - |    11488 B |
-| MarkdownSharp   | Small      |       5.056 us |    3 |         - |         - |         - |     2752 B |
+| Method          | Categories | Mean             | Rank | Gen0      | Gen1      | Gen2      | Allocated  |
+|---------------- |----------- |-----------------:|-----:|----------:|----------:|----------:|-----------:|
+| Markdig         | Bigger     |      20,272.9 ns |    2 |         - |         - |         - |    37256 B |
+| Beskar.Markdown | Bigger     |      10,457.0 ns |    1 |         - |         - |         - |     4384 B |
+| CommonMark.Net  | Bigger     |      11,410.2 ns |    1 |         - |         - |         - |    65664 B |
+| MarkdownSharp   | Bigger     |     198,285.2 ns |    3 |         - |         - |         - |   271182 B |
+|                 |            |                  |      |           |           |           |            |
+| Markdig         | Full Spec  |   1,428,637.5 ns |    2 |  125.0000 |  125.0000 |  125.0000 |  2077113 B |
+| Beskar.Markdown | Full Spec  |     726,879.7 ns |    1 |   62.5000 |   62.5000 |   62.5000 |   458812 B |
+| CommonMark.Net  | Full Spec  |   1,196,397.9 ns |    2 |  125.0000 |  125.0000 |  125.0000 |  3153966 B |
+| MarkdownSharp   | Full Spec  | 366,230,035.9 ns |    3 | 1656.2500 | 1625.0000 | 1468.7500 | 15775187 B |
+|                 |            |                  |      |           |           |           |            |
+| Markdig         | Small      |         707.8 ns |    2 |         - |         - |         - |     1144 B |
+| Beskar.Markdown | Small      |         554.7 ns |    1 |         - |         - |         - |      104 B |
+| CommonMark.Net  | Small      |         554.7 ns |    1 |         - |         - |         - |    11488 B |
+| MarkdownSharp   | Small      |       2,201.0 ns |    3 |         - |         - |         - |     2648 B |
+|                 |            |                  |      |           |           |           |            |
+| Markdig         | Test 1     |      18,777.3 ns |    3 |         - |         - |         - |    36864 B |
+| Beskar.Markdown | Test 1     |      10,613.5 ns |    1 |         - |         - |         - |     7200 B |
+| CommonMark.Net  | Test 1     |      14,291.4 ns |    2 |         - |         - |         - |    70280 B |
+| MarkdownSharp   | Test 1     |     195,360.9 ns |    4 |         - |         - |         - |   284360 B |
+|                 |            |                  |      |           |           |           |            |
+| Markdig         | Test 2     |      90,883.6 ns |    3 |         - |         - |         - |   160872 B |
+| Beskar.Markdown | Test 2     |      43,608.6 ns |    1 |         - |         - |         - |    27864 B |
+| CommonMark.Net  | Test 2     |      54,766.4 ns |    2 |         - |         - |         - |   257456 B |
+| MarkdownSharp   | Test 2     |     741,851.6 ns |    4 |         - |         - |         - |  1121367 B |
 
