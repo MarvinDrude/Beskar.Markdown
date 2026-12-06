@@ -1,3 +1,4 @@
+using System.Text;
 using Beskar.Markdown.Parsing.Interfaces;
 using Beskar.Markdown.Parsing.Models;
 
@@ -63,14 +64,18 @@ public sealed class EmphasisParser : IInlineParser
       out bool canClose)
    {
       var text = state.RemainingText;
-      var nextChar = length < text.Length ? text[length] : '\n';
-      var prevChar = state.GlobalOffset > state.LineStart ? state.RawText[state.GlobalOffset - 1] : '\n';
+      var nextRune = length < text.Length
+         ? DecodeForwardRune(text, length)
+         : new Rune('\n');
+      var prevRune = state.GlobalOffset > state.LineStart
+         ? DecodeBackwardRune(state.RawText, state.LineStart, state.GlobalOffset - 1)
+         : new Rune('\n');
 
-      var isPrevSpace = char.IsWhiteSpace(prevChar);
-      var isNextSpace = char.IsWhiteSpace(nextChar);
+      var isPrevSpace = Rune.IsWhiteSpace(prevRune);
+      var isNextSpace = Rune.IsWhiteSpace(nextRune);
 
-      var isPrevPunct = char.IsPunctuation(prevChar) || char.IsSymbol(prevChar);
-      var isNextPunct = char.IsPunctuation(nextChar) || char.IsSymbol(nextChar);
+      var isPrevPunct = Rune.IsPunctuation(prevRune) || Rune.IsSymbol(prevRune);
+      var isNextPunct = Rune.IsPunctuation(nextRune) || Rune.IsSymbol(nextRune);
 
       var isLeftFlanking = !isNextSpace && (!isNextPunct || isPrevSpace || isPrevPunct);
       var isRightFlanking = !isPrevSpace && (!isPrevPunct || isNextSpace || isNextPunct);
@@ -85,5 +90,37 @@ public sealed class EmphasisParser : IInlineParser
          canOpen = isLeftFlanking && (!isRightFlanking || isPrevPunct);
          canClose = isRightFlanking && (!isLeftFlanking || isNextPunct);
       }
+   }
+
+   private static Rune DecodeForwardRune(ReadOnlySpan<char> text, int index)
+   {
+      var c = text[index];
+      if (!char.IsSurrogate(c))
+      {
+         return new Rune(c);
+      }
+
+      if (char.IsHighSurrogate(c) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+      {
+         return new Rune(c, text[index + 1]);
+      }
+
+      return Rune.ReplacementChar;
+   }
+
+   private static Rune DecodeBackwardRune(ReadOnlySpan<char> text, int minIndex, int index)
+   {
+      var c = text[index];
+      if (!char.IsSurrogate(c))
+      {
+         return new Rune(c);
+      }
+
+      if (char.IsLowSurrogate(c) && index > minIndex && char.IsHighSurrogate(text[index - 1]))
+      {
+         return new Rune(text[index - 1], c);
+      }
+
+      return Rune.ReplacementChar;
    }
 }

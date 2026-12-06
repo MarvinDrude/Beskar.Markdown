@@ -128,7 +128,7 @@ public static class TableUtils
          var start = i;
          while (i < line.Length)
          {
-            if (line[i] == '\\' && i + 1 < line.Length && line[i + 1] == '|')
+            if (line[i] == '\\' && i + 1 < line.Length && line[i + 1] is '\\' or '|')
             {
                i += 2;
                continue;
@@ -184,7 +184,7 @@ public static class TableUtils
             var start = i;
             while (i < line.Length)
             {
-               if (line[i] == '\\' && i + 1 < line.Length && line[i + 1] == '|')
+               if (line[i] == '\\' && i + 1 < line.Length && line[i + 1] is '\\' or '|')
                {
                   i += 2;
                   continue;

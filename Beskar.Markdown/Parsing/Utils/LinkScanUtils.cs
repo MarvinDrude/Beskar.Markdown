@@ -15,6 +15,8 @@ internal static class LinkScanUtils
       }
 
       var foundNonWhitespace = false;
+      var hasLineEnding = false;
+
       var maxEnd = Math.Min(text.Length, start + 1001); // '[' + up to 999 chars + ']'
 
       for (var i = start + 1; i < maxEnd; i++)
@@ -45,11 +47,20 @@ internal static class LinkScanUtils
                return false;
             }
 
+            if (hasLineEnding && CharClassifier.ContainsBlankLine(text.Slice(start + 1, i - start - 1)))
+            {
+               return false;
+            }
+
             closeBracketIndex = i;
             return true;
          }
 
-         if (!char.IsWhiteSpace(c))
+         if (c is '\r' or '\n')
+         {
+            hasLineEnding = true;
+         }
+         else if (!char.IsWhiteSpace(c))
          {
             foundNonWhitespace = true;
          }
@@ -118,7 +129,8 @@ internal static class LinkScanUtils
             continue;
          }
 
-         if (CharClassifier.IsAsciiControl(c) || c == ' ')
+         // CommonMark §2.3 replaces U+0000 with U+FFFD, so '\0' is not treated as an ASCII control character.
+         if ((c != '\0' && CharClassifier.IsAsciiControl(c)) || c == ' ')
          {
             break;
          }

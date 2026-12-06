@@ -77,6 +77,44 @@ public sealed class FootnoteDefinitionParser : IBlockParser
       return nodeIndex;
    }
 
+   internal static bool IsFootnoteDefinitionStart<TData>(in LineState<TData> state)
+   {
+      if (state.IsBlank || state.LeadingSpaces >= 4 || state.FirstChar != '[')
+      {
+         return false;
+      }
+
+      var raw = state.RawLine[state.FirstNonSpaceIndex..];
+      if (raw.Length < 5 || raw[0] != '[' || raw[1] != '^')
+      {
+         return false;
+      }
+
+      var closeIdx = -1;
+      var hasNonWhitespace = false;
+      for (var i = 2; i < raw.Length; i++)
+      {
+         var c = raw[i];
+         if (c == ']')
+         {
+            closeIdx = i;
+            break;
+         }
+
+         if (c is ' ' or '\t' or '\r' or '\n' or '[')
+         {
+            return false;
+         }
+
+         if (!char.IsWhiteSpace(c))
+         {
+            hasNonWhitespace = true;
+         }
+      }
+
+      return hasNonWhitespace && closeIdx > 2 && closeIdx + 1 < raw.Length && raw[closeIdx + 1] == ':';
+   }
+
    public bool CanContinue<TData>(
       int nodeIndex,
       ref LineState<TData> state,

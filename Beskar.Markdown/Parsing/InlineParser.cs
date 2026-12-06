@@ -22,6 +22,9 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
    private int _pendingTextLength;
 
    private uint _failedBacktickMask;
+   private int _bracketBottom;
+
+   internal bool IsInsideTableCell { get; private set; }
 
    internal readonly int DelimiterCount => _hasDelimiters ? _delimiters.Position : 0;
    internal readonly int BracketCount => _hasBrackets ? _brackets.Position : 0;
@@ -67,6 +70,8 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
 
       if (_hasDelimiters) _delimiters.Position = 0;
       if (_hasBrackets) _brackets.Position = 0;
+      _bracketBottom = 0;
+      IsInsideTableCell = parentSnapshot.Type == NodeType.TableCell;
       _failedBacktickMask = 0;
       _pendingParentIndex = -1;
       _pendingTextLength = 0;
@@ -165,32 +170,29 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       int parentIndex,
       ref MarkdownNodeArena arena,
       ParserOptions options,
-      bool isLastLine)
+      bool isLastLine,
+      bool handleLineEndingWhitespace = true)
    {
       _pendingParentIndex = parentIndex;
       _pendingTextStart = state.GlobalOffset;
       _pendingTextLength = 0;
 
       var triggerSearchValues = options.InlineTriggerSearchValues;
-      var useFastSkip = !options.HasNonAsciiInlineTriggers;
 
       while (!state.RemainingText.IsEmpty)
       {
-         if (useFastSkip)
+         var nextTrigger = state.RemainingText.IndexOfAny(triggerSearchValues);
+         if (nextTrigger == -1)
          {
-            var nextTrigger = state.RemainingText.IndexOfAny(triggerSearchValues);
-            if (nextTrigger == -1)
-            {
-               AppendPendingPlainText(parentIndex, state.GlobalOffset, state.RemainingText.Length);
-               state.Advance(state.RemainingText.Length);
-               break;
-            }
+            AppendPendingPlainText(parentIndex, state.GlobalOffset, state.RemainingText.Length);
+            state.Advance(state.RemainingText.Length);
+            break;
+         }
 
-            if (nextTrigger > 0)
-            {
-               AppendPendingPlainText(parentIndex, state.GlobalOffset, nextTrigger);
-               state.Advance(nextTrigger);
-            }
+         if (nextTrigger > 0)
+         {
+            AppendPendingPlainText(parentIndex, state.GlobalOffset, nextTrigger);
+            state.Advance(nextTrigger);
          }
 
          var matched = false;
@@ -219,7 +221,14 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
          }
       }
 
-      FlushTrailingPendingText(ref arena, parentIndex, isLastLine);
+      if (handleLineEndingWhitespace)
+      {
+         FlushTrailingPendingText(ref arena, parentIndex, isLastLine);
+      }
+      else
+      {
+         FlushPendingText(ref arena);
+      }
    }
 
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -484,8 +493,10 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       var savedStart = _pendingTextStart;
       var savedLength = _pendingTextLength;
       var savedDelimiterBottom = DelimiterCount;
-      var savedBracketBottom = BracketCount;
+      var savedBracketCount = BracketCount;
+      var savedBracketBottom = _bracketBottom;
 
+      _bracketBottom = savedBracketCount;
       _pendingParentIndex = -1;
       _pendingTextLength = 0;
 
@@ -498,10 +509,11 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
          IsLastLine = true
       };
 
-      ProcessState(ref state, parentIndex, ref arena, options, isLastLine: false);
+      ProcessState(ref state, parentIndex, ref arena, options, isLastLine: true, handleLineEndingWhitespace: false);
       ProcessDelimiters(ref arena, savedDelimiterBottom);
 
-      if (_hasBrackets) _brackets.Position = savedBracketBottom;
+      if (_hasBrackets) _brackets.Position = savedBracketCount;
+      _bracketBottom = savedBracketBottom;
       _pendingParentIndex = savedParent;
       _pendingTextStart = savedStart;
       _pendingTextLength = savedLength;
@@ -531,7 +543,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       _brackets.Add(bracket);
    }
 
-   internal readonly bool HasOpenBrackets => _hasBrackets && _brackets.Position > 0;
+   internal readonly bool HasOpenBrackets => _hasBrackets && _brackets.Position > _bracketBottom;
 
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    internal readonly Bracket PeekTopBracket()
@@ -542,7 +554,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    internal void PopBracket()
    {
-      if (_hasBrackets && _brackets.Position > 0)
+      if (_hasBrackets && _brackets.Position > _bracketBottom)
       {
          _brackets.Position--;
       }
@@ -552,7 +564,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
    {
       if (!_hasBrackets) return;
 
-      for (var i = _brackets.Position - 1; i >= 0; i--)
+      for (var i = _brackets.Position - 1; i >= _bracketBottom; i--)
       {
          ref var b = ref _brackets.GetReference(i);
          if (!b.IsImage)
@@ -568,7 +580,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
 
    internal void MarkBracketAfterOnTop()
    {
-      if (_hasBrackets && _brackets.Position > 0)
+      if (_hasBrackets && _brackets.Position > _bracketBottom)
       {
          _brackets.GetReference(_brackets.Position - 1).BracketAfter = true;
       }

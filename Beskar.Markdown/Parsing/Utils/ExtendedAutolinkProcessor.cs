@@ -23,7 +23,7 @@ internal static class ExtendedAutolinkProcessor
    /// (e.g. unmatched '_' or '*' delimiter runs split by EmphasisParser), while keeping backslash-escaped
    /// characters (which have a 1-char gap in sourceText) separated so escaped URLs/emails are never auto-linked.
    /// </summary>
-   private static void CoalesceContiguousTextNodes(int containerIndex, ref MarkdownNodeArena arena)
+   private static void CoalesceContiguousTextNodes(int containerIndex, ReadOnlySpan<char> sourceText, ref MarkdownNodeArena arena)
    {
       var childIdx = arena.GetReadOnlyRef(containerIndex).FirstChildIndex;
       while (childIdx != -1)
@@ -35,10 +35,25 @@ internal static class ExtendedAutolinkProcessor
             while (nextIdx != -1)
             {
                ref readonly var next = ref arena.GetReadOnlyRef(nextIdx);
-               if (next.Type != NodeType.Text
-                   || current.TextSpan.Start + current.TextSpan.Length != next.TextSpan.Start)
+               var currentEnd = current.TextSpan.Start + current.TextSpan.Length;
+               if (next.Type != NodeType.Text || currentEnd != next.TextSpan.Start)
                {
                   break;
+               }
+
+               // Never merge across a trailing '\' or an escaped '&' node, otherwise
+               // WriteHtmlDecoded/WriteHtmlDecodedAndEncoded will double-unescape sequences like "\\-" or "\&amp;".
+               if (current.TextSpan.Length > 0)
+               {
+                  var lastChar = sourceText[currentEnd - 1];
+                  if (lastChar == '\\'
+                      || (lastChar == '&'
+                          && current.TextSpan.Length == 1
+                          && current.TextSpan.Start > 0
+                          && sourceText[current.TextSpan.Start - 1] == '\\'))
+                  {
+                     break;
+                  }
                }
 
                current.TextSpan = new TextSpan(
@@ -60,7 +75,7 @@ internal static class ExtendedAutolinkProcessor
 
    private static void ProcessContainer(int containerIndex, ReadOnlySpan<char> sourceText, ref MarkdownNodeArena arena)
    {
-      CoalesceContiguousTextNodes(containerIndex, ref arena);
+      CoalesceContiguousTextNodes(containerIndex, sourceText, ref arena);
 
       var prevIdx = -1;
       var childIdx = arena.GetReadOnlyRef(containerIndex).FirstChildIndex;

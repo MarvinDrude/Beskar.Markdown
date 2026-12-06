@@ -28,7 +28,7 @@ public sealed class HtmlParser : IBlockParser
       }
 
       var type = GetHtmlBlockType(line);
-      if (type == -1 || IsAutolinkStart(line))
+      if (type == -1)
       {
          return -1;
       }
@@ -123,7 +123,7 @@ public sealed class HtmlParser : IBlockParser
       }
 
       var type = GetHtmlBlockType(line);
-      if (type is -1 or 7 || IsAutolinkStart(line))
+      if (type is -1 or 7)
       {
          return false;
       }
@@ -225,17 +225,6 @@ public sealed class HtmlParser : IBlockParser
          5 => line.Contains("]]>", StringComparison.Ordinal),
          _ => false
       };
-   }
-
-   private static bool IsAutolinkStart(ReadOnlySpan<char> line)
-   {
-      for (var i = 1; i < line.Length; i++)
-      {
-         var c = line[i];
-         if (char.IsWhiteSpace(c) || c is '>' or '/') break;
-         if (c is ':' or '@') return true;
-      }
-      return false;
    }
 
    private static bool IsBlockTag(ReadOnlySpan<char> tagName)

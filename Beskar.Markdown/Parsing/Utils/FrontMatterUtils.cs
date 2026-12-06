@@ -116,19 +116,21 @@ public static class FrontMatterUtils
       }
       else if (parseKeyValues)
       {
+         var separator = isToml ? '=' : ':';
          foreach (var line in frontMatterSpan.EnumerateLines())
          {
             var trimmedLine = line.Trim();
             if (trimmedLine.IsEmpty) continue;
+            if (isToml && trimmedLine[0] == '#') continue;
 
-            var colonIndex = trimmedLine.IndexOf(':');
-            if (colonIndex > 0)
+            var sepIndex = trimmedLine.IndexOf(separator);
+            if (sepIndex > 0)
             {
-               var keySpan = trimmedLine[..colonIndex].TrimEnd();
+               var keySpan = trimmedLine[..sepIndex].TrimEnd();
                if (keySpan.IsEmpty) continue;
 
                var key = keySpan.ToString();
-               var value = trimmedLine[(colonIndex + 1)..].TrimStart().ToString();
+               var value = trimmedLine[(sepIndex + 1)..].TrimStart().ToString();
                context.FrontMatter[key] = value;
             }
          }

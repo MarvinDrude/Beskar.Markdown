@@ -20,6 +20,19 @@ public sealed class StrikethroughParser : IInlineParser
       ParserOptions options)
    {
       var text = state.RemainingText;
+      if (text.Length >= 3 && text[0] == '~' && text[1] == '~' && text[2] == '~')
+      {
+         var run = 3;
+         while (run < text.Length && text[run] == '~')
+         {
+            run++;
+         }
+
+         parser.AddInlineNode(ref arena, parentIndex, NodeType.Text, state.GlobalOffset, run);
+         state.Advance(run);
+         return true;
+      }
+
       if (text.Length < 5 || text[0] != '~' || text[1] != '~')
       {
          return false;

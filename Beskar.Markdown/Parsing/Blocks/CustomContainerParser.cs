@@ -88,6 +88,25 @@ public sealed class CustomContainerParser : IBlockParser
       return nodeIndex;
    }
 
+   internal static bool IsContainerStart<TData>(in LineState<TData> state)
+   {
+      if (state.IsBlank || state.LeadingSpaces >= 4 || state.FirstChar != ':')
+      {
+         return false;
+      }
+
+      var rawLine = state.RawLine;
+      var i = state.FirstNonSpaceIndex;
+      var count = 0;
+      while (i < rawLine.Length && rawLine[i] == ':')
+      {
+         count++;
+         i++;
+      }
+
+      return count >= 3;
+   }
+
    public bool CanContinue<TData>(
       int nodeIndex,
       ref LineState<TData> state,

@@ -36,15 +36,15 @@ internal static class VariableRenderHelper
       }
 
       if (context.Data is Dictionary<string, string> concreteStrDict
-          && concreteStrDict.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(nameSpan, out var fastDictVal))
+          && concreteStrDict.TryGetAlternateLookup<ReadOnlySpan<char>>(out var strLookup))
       {
-         return fastDictVal;
+         return strLookup.TryGetValue(nameSpan, out var fastDictVal) ? fastDictVal : null;
       }
 
       if (context.Data is Dictionary<string, object> concreteObjDict
-          && concreteObjDict.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(nameSpan, out var fastObjVal))
+          && concreteObjDict.TryGetAlternateLookup<ReadOnlySpan<char>>(out var objLookup))
       {
-         return fastObjVal?.ToString();
+         return objLookup.TryGetValue(nameSpan, out var fastObjVal) ? fastObjVal?.ToString() : null;
       }
 
       var name = nameSpan.ToString();
@@ -84,9 +84,10 @@ internal static class VariableRenderHelper
          return;
       }
 
-      var parserOptions = options.EnableVariables
-         ? ParserOptions.DefaultWithVariables
-         : ParserOptions.Default;
+      var parserOptions = context.ParserOptions
+         ?? (options.EnableVariables
+            ? ParserOptions.DefaultWithVariables
+            : ParserOptions.Default);
 
       var span = value.AsSpan();
       var initialNodeCount = Math.Clamp(value.Length / 24, 16, 48);
@@ -100,6 +101,11 @@ internal static class VariableRenderHelper
          VariableDepth = context.VariableDepth + 1
       };
 
+      if (options.EnableSluggableHeaders)
+      {
+         subContext.ShareHeaderTrackingWith(context);
+      }
+
       if (context.HasVariables)
       {
          foreach (var kvp in context.Variables)
@@ -108,7 +114,7 @@ internal static class VariableRenderHelper
          }
       }
 
-      subParser.ParseInto(subContext, parserOptions);
+      subParser.ParseInto(subContext, parserOptions, allowFrontMatter: false);
 
       var subNodes = subParser.WrittenNodes;
       if (!isBlock && subNodes.Length > 1 && subNodes[0].Type == NodeType.Document)

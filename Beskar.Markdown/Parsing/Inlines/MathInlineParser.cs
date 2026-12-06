@@ -63,7 +63,7 @@ public sealed class MathInlineParser : IInlineParser
       for (var i = 1; i < text.Length; i++)
       {
          var c = text[i];
-         if (c == '\\' && i + 1 < text.Length && text[i + 1] == '$')
+         if (c == '\\' && i + 1 < text.Length && text[i + 1] is '\\' or '$')
          {
             i++;
             continue;
@@ -127,7 +127,7 @@ public sealed class MathInlineParser : IInlineParser
       for (var i = 2; i < text.Length - 1; i++)
       {
          var c = text[i];
-         if (c == '\\' && i + 1 < text.Length && text[i + 1] == '$')
+         if (c == '\\' && i + 1 < text.Length && text[i + 1] is '\\' or '$')
          {
             i++;
             continue;

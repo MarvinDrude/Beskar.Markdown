@@ -248,7 +248,7 @@ public sealed class InlineCodeParser : IInlineParser
       }
 
       var node = MarkdownNode.Create(NodeType.InlineCode, new TextSpan(firstStart, Math.Max(0, lastEnd - firstStart)));
-      node.InlineCodeIsInsideTable = (byte)(arena.GetReadOnlyRef(parentIndex).Type == NodeType.TableCell ? 1 : 0);
+      node.InlineCodeIsInsideTable = (byte)(parser.IsInsideTableCell ? 1 : 0);
       var nodeIndex = arena.Add(in node);
       parser.LinkInlineNode(ref arena, parentIndex, nodeIndex);
 
@@ -323,7 +323,7 @@ public sealed class InlineCodeParser : IInlineParser
       }
 
       var node = MarkdownNode.Create(NodeType.InlineCode, new TextSpan(contentStart, contentLength));
-      node.InlineCodeIsInsideTable = (byte)(arena.GetReadOnlyRef(parentIndex).Type == NodeType.TableCell ? 1 : 0);
+      node.InlineCodeIsInsideTable = (byte)(parser.IsInsideTableCell ? 1 : 0);
 
       var nodeIndex = arena.Add(in node);
       parser.LinkInlineNode(ref arena, parentIndex, nodeIndex);

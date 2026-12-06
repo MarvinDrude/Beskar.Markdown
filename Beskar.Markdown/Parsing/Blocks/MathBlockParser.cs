@@ -104,6 +104,63 @@ public sealed class MathBlockParser : IBlockParser
       return singleIndex;
    }
 
+   internal static bool IsMathBlockStart<TData>(in LineState<TData> state)
+   {
+      if (state.IsBlank || state.LeadingSpaces >= 4 || state.FirstChar != '$')
+      {
+         return false;
+      }
+
+      var rawLine = state.RawLine;
+      var i = state.FirstNonSpaceIndex;
+      var fenceCount = 0;
+      while (i < rawLine.Length && rawLine[i] == '$')
+      {
+         fenceCount++;
+         i++;
+      }
+
+      if (fenceCount < 2)
+      {
+         return false;
+      }
+
+      var restStart = i;
+      var trimmedEnd = rawLine.Length;
+      while (trimmedEnd > restStart && rawLine[trimmedEnd - 1] is ' ' or '\t')
+      {
+         trimmedEnd--;
+      }
+
+      if (trimmedEnd == restStart)
+      {
+         return true;
+      }
+
+      var closeEnd = trimmedEnd;
+      var closeCount = 0;
+      while (closeEnd > restStart && rawLine[closeEnd - 1] == '$')
+      {
+         closeCount++;
+         closeEnd--;
+      }
+
+      if (closeCount < fenceCount || IsEscaped(rawLine, closeEnd))
+      {
+         return false;
+      }
+
+      for (var k = restStart; k + 1 < closeEnd; k++)
+      {
+         if (rawLine[k] == '$' && rawLine[k + 1] == '$' && !IsEscaped(rawLine, k))
+         {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
    public bool CanContinue<TData>(
       int nodeIndex,
       ref LineState<TData> state,

@@ -82,10 +82,7 @@ public sealed class MarkdownOptionBuilder
       _parseFrontMatter = enable;
       _parseFrontMatterKeyValues = enable;
       _preserveRawFrontMatter = enable;
-      if (!enable)
-      {
-         _frontMatterHandler = null;
-      }
+      _frontMatterHandler = null;
 
       return this;
    }

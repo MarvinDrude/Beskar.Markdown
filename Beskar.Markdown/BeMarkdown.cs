@@ -49,6 +49,7 @@ public static partial class BeMarkdown
       [StringSyntax("Markdown")] string markdown,
       MarkdownOptions options)
    {
+      ArgumentNullException.ThrowIfNull(options);
       return ToHtml(markdown.AsSpan(), options);
    }
 
@@ -82,6 +83,7 @@ public static partial class BeMarkdown
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
       MarkdownOptions options)
    {
+      ArgumentNullException.ThrowIfNull(options);
       return ToHtml(markdown, options.ParserOptions, options.RenderOptions);
    }
 
@@ -118,6 +120,7 @@ public static partial class BeMarkdown
       MarkdownOptions options,
       TContext? data = default)
    {
+      ArgumentNullException.ThrowIfNull(options);
       return ToContextualHtml(markdown.AsSpan(), options.ParserOptions, options.RenderOptions, data);
    }
 
@@ -170,6 +173,7 @@ public static partial class BeMarkdown
       [StringSyntax("Markdown")] string markdown,
       MarkdownOptions options)
    {
+      ArgumentNullException.ThrowIfNull(options);
       return ToPlainText(markdown.AsSpan(), options);
    }
 
@@ -203,6 +207,7 @@ public static partial class BeMarkdown
       [StringSyntax("Markdown")] ReadOnlySpan<char> markdown,
       MarkdownOptions options)
    {
+      ArgumentNullException.ThrowIfNull(options);
       return ToPlainText(
          markdown,
          options.ParserOptions,
@@ -242,6 +247,7 @@ public static partial class BeMarkdown
       MarkdownOptions options,
       TContext? data = default)
    {
+      ArgumentNullException.ThrowIfNull(options);
       return ToContextualPlainText(
          markdown.AsSpan(),
          options.ParserOptions,

@@ -8,6 +8,7 @@ public struct Bracket
    public int NodeIndex;
    public int ContentStart;
    public int DelimiterIndex;
+   public int LineNodeIndex;
 
    public bool IsImage;
    public bool Active;

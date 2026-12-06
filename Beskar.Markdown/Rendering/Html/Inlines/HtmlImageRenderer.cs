@@ -33,12 +33,14 @@ public sealed class HtmlImageRenderer : INodeRenderer
       WriteAltText(context, rawText, ref writer, current.FirstChildIndex, nodes, options);
       writer.Write("\" ");
 
-      if (current.LinkTitleStart >= 0 && current.LinkTitleLength > 0)
+      if (current.LinkTitleStart != -1 && current.LinkTitleLength > 0)
       {
+         var titleSpan = current.LinkTitleStart >= 0
+            ? rawText.Slice(current.LinkTitleStart, current.LinkTitleLength)
+            : context.GetMultilineTitle(current.LinkTitleStart);
+
          writer.Write("title=\"");
-         writer.WriteHtmlDecodedAndEncoded(
-            rawText.Slice(current.LinkTitleStart, current.LinkTitleLength),
-            encodeApostrophe: false);
+         writer.WriteHtmlDecodedAndEncoded(titleSpan, encodeApostrophe: false);
          writer.Write("\" ");
       }
 

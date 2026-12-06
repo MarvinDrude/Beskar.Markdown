@@ -32,7 +32,7 @@ internal static class FootnoteProcessor
       {
          CollectReferences(
             ordered[i].DefinitionNodeIndex,
-            skipFootnoteDefinitions: false,
+            skipFootnoteDefinitions: true,
             sourceText,
             context,
             ref arena,

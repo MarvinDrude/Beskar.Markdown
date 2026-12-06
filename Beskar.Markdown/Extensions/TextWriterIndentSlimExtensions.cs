@@ -440,7 +440,7 @@ public static class TextWriterIndentSlimExtensions
 
       private static void WriteUrlEncodedChar(ref TextWriterIndentSlim output, char c)
       {
-         var codePoint = char.IsSurrogate(c)
+         var codePoint = c == '\0' || char.IsSurrogate(c)
             ? Rune.ReplacementChar.Value
             : c;
 

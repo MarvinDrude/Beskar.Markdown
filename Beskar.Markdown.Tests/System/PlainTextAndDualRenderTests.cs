@@ -189,7 +189,8 @@ public sealed class PlainTextAndDualRenderTests
       await Assert.That(full.Html).IsEqualTo(singleHtml);
       await Assert.That(full.PlainText).IsEqualTo(singlePlain);
       await Assert.That(full.Context.FrontMatter["title"]).IsEqualTo("Dual Test");
-      await Assert.That(full.Context.Headers).Count().IsEqualTo(1);
+      await Assert.That(full.Context.Headers).Count().IsEqualTo(2);
       await Assert.That(full.Context.Headers[0].Slug).IsEqualTo("intro");
+      await Assert.That(full.Context.Headers[1].Slug).IsEqualTo("details");
    }
 }

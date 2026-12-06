@@ -9,6 +9,7 @@ public sealed class MarkdownContext<TData>
    private Dictionary<string, string>? _variables;
    private Dictionary<string, int>? _footnoteDefinitions;
    private List<FootnoteEntry>? _orderedFootnotes;
+   private List<string>? _multilineTitles;
 
    public Dictionary<string, int> ReferenceDefinitions => _referenceDefinitions ??= [];
 
@@ -44,6 +45,33 @@ public sealed class MarkdownContext<TData>
 
    internal int VariableDepth { get; set; }
 
+   internal ParserOptions? ParserOptions { get; set; }
+
+   internal void ShareHeaderTrackingWith(MarkdownContext<TData> parent)
+   {
+      _slugToPlainText = parent.SlugToPlainText;
+      _headers = parent.Headers;
+   }
+
+   internal int AddMultilineTitle(ReadOnlySpan<char> title)
+   {
+      _multilineTitles ??= [];
+      var index = _multilineTitles.Count;
+      _multilineTitles.Add(title.ToString());
+      return -(index + 2);
+   }
+
+   internal ReadOnlySpan<char> GetMultilineTitle(int encodedStart)
+   {
+      var index = -encodedStart - 2;
+      if (_multilineTitles is not null && (uint)index < (uint)_multilineTitles.Count)
+      {
+         return _multilineTitles[index].AsSpan();
+      }
+
+      return ReadOnlySpan<char>.Empty;
+   }
+
    internal void Reset()
    {
       _referenceDefinitions?.Clear();
@@ -54,9 +82,11 @@ public sealed class MarkdownContext<TData>
       _variables?.Clear();
       _footnoteDefinitions?.Clear();
       _orderedFootnotes?.Clear();
+      _multilineTitles?.Clear();
 
       VariableResolver = null;
       Data = default;
       VariableDepth = 0;
+      ParserOptions = null;
    }
 }

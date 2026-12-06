@@ -35,10 +35,12 @@ public ref struct MarkdownParser<TData>(
       return context;
    }
 
-   internal void ParseInto(MarkdownContext<TData> context, ParserOptions options)
+   internal void ParseInto(MarkdownContext<TData> context, ParserOptions options, bool allowFrontMatter = true)
    {
+      context.ParserOptions = options;
+
       var initialOffset = 0;
-      if (options.ParseFrontMatter)
+      if (allowFrontMatter && options.ParseFrontMatter)
       {
          initialOffset = FrontMatterUtils.ParseFrontMatter(ref _rawText, context, options);
       }
@@ -140,6 +142,11 @@ public ref struct MarkdownParser<TData>(
             break;
          }
 
+         if (nodeType == NodeType.Table && IsOptInTableInterruption(in state, options))
+         {
+            break;
+         }
+
          var parser = options.GetParserForType((int)nodeType);
          if (parser is null || !parser.CanContinue(nodeIdx, ref state, ref arena))
          {
@@ -150,6 +157,23 @@ public ref struct MarkdownParser<TData>(
       }
 
       return matchedLevels;
+   }
+
+   private static bool IsOptInTableInterruption(in LineState<TData> state, ParserOptions options)
+   {
+      if (state.IsBlank || state.LeadingSpaces >= 4)
+      {
+         return false;
+      }
+
+      return state.FirstChar switch
+      {
+         ':' => options.EnableCustomContainers && CustomContainerParser.IsContainerStart(in state),
+         '$' => options.EnableMathematics && MathBlockParser.IsMathBlockStart(in state),
+         '[' => options.EnableFootnotes && FootnoteDefinitionParser.IsFootnoteDefinitionStart(in state),
+         '{' => options.EnableVariables && VariableBlockParser.IsVariableBlockStart(in state),
+         _ => false
+      };
    }
 
    private static bool MatchNewBlocks(
@@ -163,17 +187,21 @@ public ref struct MarkdownParser<TData>(
       ref bool lastLineWasBlank)
    {
       var matchedNew = false;
+      var hadOpenLazyParagraph = matchedLevels < originalCount
+         && arena.GetReadOnlyRef(openBlocks[originalCount - 1]).Type == NodeType.Paragraph;
 
-      while (openBlocks.Count < openBlocks.Capacity)
+      while (true)
       {
          var currentParentIndex = openBlocks.Top;
          var currentParentType = arena.GetReadOnlyRef(currentParentIndex).Type;
 
          var isParagraphOpen = currentParentType == NodeType.Paragraph;
-         var isLazyParagraph = !isParagraphOpen
-            && openBlocks.Count == matchedLevels
-            && matchedLevels < originalCount
-            && arena.GetReadOnlyRef(openBlocks[originalCount - 1]).Type == NodeType.Paragraph;
+         if (!isParagraphOpen && openBlocks.Count >= openBlocks.Capacity)
+         {
+            break;
+         }
+
+         var isLazyParagraph = !isParagraphOpen && !matchedNew && hadOpenLazyParagraph;
 
          var testParentIndex = isParagraphOpen ? openBlocks[openBlocks.Count - 2] : currentParentIndex;
          var foundNewNodeIndex = -1;
@@ -237,8 +265,29 @@ public ref struct MarkdownParser<TData>(
                   continue;
                }
 
+               if (parser.SupportedTypeValue == (int)NodeType.List)
+               {
+                  var depthAfterPop = isParagraphOpen ? openBlocks.Count - 1 : openBlocks.Count;
+                  if (depthAfterPop + 2 > openBlocks.Capacity)
+                  {
+                     continue;
+                  }
+               }
+
                var tempState = state;
-               foundNewNodeIndex = parser.TryMatch(ref tempState, in matchContext, ref arena);
+               if (testParentIndex != 0 && parser is LinkReferenceDefinitionParser)
+               {
+                  var containerCount = isParagraphOpen ? openBlocks.Count - 1 : openBlocks.Count;
+                  foundNewNodeIndex = LinkReferenceDefinitionParser.TryMatchInContainer(
+                     ref tempState,
+                     in openBlocks,
+                     containerCount,
+                     ref arena);
+               }
+               else
+               {
+                  foundNewNodeIndex = parser.TryMatch(ref tempState, in matchContext, ref arena);
+               }
 
                if (foundNewNodeIndex != -1)
                {
@@ -300,36 +349,39 @@ public ref struct MarkdownParser<TData>(
       foundNewNodeIndex = -1;
       matchedParser = null;
 
+      if (state.IsBlank)
+      {
+         return ListMatchOutcome.Break;
+      }
+
+      if (state.LeadingSpaces >= 4)
+      {
+         if (isLazyParagraph)
+         {
+            return ListMatchOutcome.Break;
+         }
+
+         openBlocks.Pop();
+         return ListMatchOutcome.PopAndContinue;
+      }
+
       var listItemParser = options.GetParserForType((int)NodeType.ListItem);
-      if (listItemParser is null || state.IsBlank || !IsPossibleListMarkerStart(state.FirstChar))
+      if (listItemParser is not null && IsPossibleListMarkerStart(state.FirstChar))
       {
-         if (state.IsBlank || isLazyParagraph)
-         {
-            return ListMatchOutcome.Break;
-         }
+         var matchContext = new BlockMatchContext(listParentIndex, isInterruptingParagraph: false, isLazyParagraph);
+         var tempState = state;
+         foundNewNodeIndex = listItemParser.TryMatch(ref tempState, in matchContext, ref arena);
 
-         openBlocks.Pop();
-         return ListMatchOutcome.PopAndContinue;
+         if (foundNewNodeIndex != -1)
+         {
+            state = tempState;
+            matchedParser = listItemParser;
+            return ListMatchOutcome.MatchedOrProceed;
+         }
       }
 
-      var matchContext = new BlockMatchContext(listParentIndex, isInterruptingParagraph: false, isLazyParagraph);
-      var tempState = state;
-      foundNewNodeIndex = listItemParser.TryMatch(ref tempState, in matchContext, ref arena);
-
-      if (foundNewNodeIndex == -1)
-      {
-         if (isLazyParagraph && (state.LeadingSpaces >= 4 || !IsPossibleListMarkerStart(state.FirstChar)))
-         {
-            return ListMatchOutcome.Break;
-         }
-
-         openBlocks.Pop();
-         return ListMatchOutcome.PopAndContinue;
-      }
-
-      state = tempState;
-      matchedParser = listItemParser;
-      return ListMatchOutcome.MatchedOrProceed;
+      openBlocks.Pop();
+      return ListMatchOutcome.PopAndContinue;
    }
 
    private static void HandleBlankRemainder(
@@ -386,15 +438,11 @@ public ref struct MarkdownParser<TData>(
 
       ref readonly var parentRef = ref arena.GetReadOnlyRef(currentParentIndex);
       var isFirstChild = parentRef.FirstChildIndex == -1;
-      var previousSiblingType = isFirstChild
-         ? NodeType.Document
-         : arena.GetReadOnlyRef(parentRef.LastChildIndex).Type;
       var isLooseListItem = !isFirstChild && parentRef.Type == NodeType.ListItem
          && (lastLineWasBlank || parentRef.ListItemSawBlankLine == 1);
 
       if (parentRef.Type != NodeType.ListItem
           || (isFirstChild && lastLineWasBlank)
-          || (!isFirstChild && previousSiblingType is not (NodeType.Paragraph or NodeType.Header))
           || isLooseListItem)
       {
          arena.GetRef(pIndex).ParagraphIsWrapped = 1;

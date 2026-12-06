@@ -71,12 +71,14 @@ public sealed class ParserOptions
    private readonly IBlockParser[] _indentedBlockParsers;
    private readonly IBlockParser[] _blockDispatchFallback;
    private readonly IBlockParser[][] _blockDispatchByFirstChar = new IBlockParser[128][];
+   private readonly Dictionary<char, IBlockParser[]>? _nonAsciiBlockDispatch;
 
    private readonly IInlineParser[] _inlineParsers;
    private readonly IInlineParser?[] _inlineParserLookup = new IInlineParser?[BuiltInNodeTypeCount];
    private readonly Dictionary<int, IInlineParser> _customInlineParserLookup = [];
 
    private readonly IInlineParser[]?[] _triggerMap = new IInlineParser[]?[256];
+   private readonly Dictionary<char, IInlineParser[]>? _nonAsciiTriggerMap;
 
    internal SearchValues<char> InlineTriggerSearchValues { get; }
    internal bool HasNonAsciiInlineTriggers { get; }
@@ -91,6 +93,7 @@ public sealed class ParserOptions
       var indentedList = new List<IBlockParser>();
       var wildcardUnindented = new List<IBlockParser>();
       var perCharLists = new List<IBlockParser>?[128];
+      Dictionary<char, List<IBlockParser>>? nonAsciiBlockLists = null;
 
       for (var i = 0; i < _blockParsers.Length; i++)
       {
@@ -140,6 +143,20 @@ public sealed class ParserOptions
                         bucket.Add(parser);
                      }
                   }
+                  else
+                  {
+                     nonAsciiBlockLists ??= [];
+                     if (!nonAsciiBlockLists.TryGetValue(ch, out var bucket))
+                     {
+                        bucket = [];
+                        nonAsciiBlockLists[ch] = bucket;
+                     }
+
+                     if (!bucket.Contains(parser))
+                     {
+                        bucket.Add(parser);
+                     }
+                  }
                }
             }
          }
@@ -166,7 +183,22 @@ public sealed class ParserOptions
          }
       }
 
+      if (nonAsciiBlockLists is not null)
+      {
+         _nonAsciiBlockDispatch = new Dictionary<char, IBlockParser[]>(nonAsciiBlockLists.Count);
+         foreach (var (ch, bucket) in nonAsciiBlockLists)
+         {
+            if (_blockDispatchFallback.Length > 0)
+            {
+               bucket.AddRange(_blockDispatchFallback);
+            }
+
+            _nonAsciiBlockDispatch[ch] = bucket.OrderByDescending(x => x.Priority).ToArray();
+         }
+      }
+
       var tempTriggers = new List<IInlineParser>?[256];
+      Dictionary<char, List<IInlineParser>>? nonAsciiTempTriggers = null;
       var triggerChars = new List<char>(16);
       var hasNonAsciiTriggers = false;
 
@@ -198,6 +230,20 @@ public sealed class ParserOptions
             if (c >= 256)
             {
                hasNonAsciiTriggers = true;
+               nonAsciiTempTriggers ??= [];
+
+               if (!nonAsciiTempTriggers.TryGetValue(c, out var nonAsciiList))
+               {
+                  nonAsciiList = [];
+                  nonAsciiTempTriggers[c] = nonAsciiList;
+                  triggerChars.Add(c);
+               }
+
+               if (!nonAsciiList.Contains(parser))
+               {
+                  nonAsciiList.Add(parser);
+               }
+
                return;
             }
 
@@ -226,6 +272,15 @@ public sealed class ParserOptions
          }
       }
 
+      if (nonAsciiTempTriggers is not null)
+      {
+         _nonAsciiTriggerMap = new Dictionary<char, IInlineParser[]>(nonAsciiTempTriggers.Count);
+         foreach (var (ch, list) in nonAsciiTempTriggers)
+         {
+            _nonAsciiTriggerMap[ch] = list.OrderByDescending(x => x.Priority).ToArray();
+         }
+      }
+
       InlineTriggerSearchValues = SearchValues.Create(triggerChars.ToArray());
    }
 
@@ -237,9 +292,17 @@ public sealed class ParserOptions
          return _indentedBlockParsers;
       }
 
-      return firstChar < 128
-         ? _blockDispatchByFirstChar[firstChar]
-         : _blockDispatchFallback;
+      if (firstChar < 128)
+      {
+         return _blockDispatchByFirstChar[firstChar];
+      }
+
+      if (_nonAsciiBlockDispatch is not null && _nonAsciiBlockDispatch.TryGetValue(firstChar, out var bucket))
+      {
+         return bucket;
+      }
+
+      return _blockDispatchFallback;
    }
 
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -249,6 +312,12 @@ public sealed class ParserOptions
       {
          return _triggerMap[c]?[0];
       }
+
+      if (_nonAsciiTriggerMap is not null && _nonAsciiTriggerMap.TryGetValue(c, out var parsers))
+      {
+         return parsers[0];
+      }
+
       return null;
    }
 
@@ -259,6 +328,11 @@ public sealed class ParserOptions
       {
          var parsers = _triggerMap[c];
          return parsers != null ? new ReadOnlySpan<IInlineParser>(parsers) : [];
+      }
+
+      if (_nonAsciiTriggerMap is not null && _nonAsciiTriggerMap.TryGetValue(c, out var nonAsciiParsers))
+      {
+         return nonAsciiParsers;
       }
 
       return default;

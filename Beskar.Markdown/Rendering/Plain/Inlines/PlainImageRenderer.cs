@@ -39,6 +39,7 @@ public sealed class PlainImageRenderer : INodeRenderer
                writer.WriteHtmlDecoded(child.TextSpan.Slice(rawText));
                break;
             case NodeType.Autolink:
+            case NodeType.MathInline:
                writer.WriteNullSafe(child.TextSpan.Slice(rawText));
                break;
             case NodeType.InlineHtml:

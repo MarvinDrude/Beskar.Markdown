@@ -12,13 +12,40 @@ public sealed class HtmlInlineHtmlRenderer : INodeRenderer
 
    public void Render<TData>(
       MarkdownContext<TData> context,
-      ReadOnlySpan<char> rawText, 
-      ref TextWriterIndentSlim writer, 
-      in MarkdownNode current, 
+      ReadOnlySpan<char> rawText,
+      ref TextWriterIndentSlim writer,
+      in MarkdownNode current,
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
-      var span = current.TextSpan.Slice(rawText);
+      if (current.FirstChildIndex == -1)
+      {
+         WriteHtmlSpan(current.TextSpan.Slice(rawText), ref writer, options);
+         return;
+      }
+
+      var childIdx = current.FirstChildIndex;
+      var first = true;
+
+      while (childIdx != -1)
+      {
+         ref readonly var child = ref nodes[childIdx];
+         if (!first)
+         {
+            writer.Write("\n");
+         }
+
+         WriteHtmlSpan(child.TextSpan.Slice(rawText), ref writer, options);
+         first = false;
+         childIdx = child.NextSiblingIndex;
+      }
+   }
+
+   private static void WriteHtmlSpan(
+      ReadOnlySpan<char> span,
+      ref TextWriterIndentSlim writer,
+      RenderOptions options)
+   {
       if (options.DisableHtml)
       {
          writer.WriteMarkdownHtmlEncoded(span, encodeApostrophe: false);

@@ -38,7 +38,9 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
    {
       if (nodes.IsEmpty)
       {
-         return string.Empty;
+         return options.SanitizerFunc is not null
+            ? options.SanitizerFunc(ReadOnlySpan<char>.Empty)
+            : string.Empty;
       }
 
       var writer = new TextWriterIndentSlim(
@@ -47,7 +49,9 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
       try
       {
          Render(context, in nodes, options, ref writer);
-         return writer.ToString();
+         return options.SanitizerFunc is not null
+            ? options.SanitizerFunc(writer.WrittenSpan)
+            : writer.ToString();
       }
       finally
       {

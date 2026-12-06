@@ -33,6 +33,7 @@ public sealed class ImageParser : IInlineParser
          NodeIndex = nodeIndex,
          ContentStart = state.GlobalOffset + 2,
          DelimiterIndex = parser.DelimiterCount,
+         LineNodeIndex = state.CurrentLineNodeIndex,
          IsImage = true,
          Active = true,
          BracketAfter = false

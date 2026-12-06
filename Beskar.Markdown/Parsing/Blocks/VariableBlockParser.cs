@@ -58,6 +58,29 @@ public sealed class VariableBlockParser : IBlockParser
       return nodeIndex;
    }
 
+   internal static bool IsVariableBlockStart<TData>(in LineState<TData> state)
+   {
+      if (state.IsBlank || state.LeadingSpaces >= 4 || state.FirstChar != '{')
+      {
+         return false;
+      }
+
+      var trimmed = state.RawLine[state.FirstNonSpaceIndex..].TrimEnd();
+      if (trimmed.Length < 4
+          || trimmed[0] != '{'
+          || trimmed[1] != '{'
+          || (trimmed.Length > 2 && trimmed[2] == '{')
+          || !trimmed.EndsWith("}}", StringComparison.Ordinal)
+          || trimmed.EndsWith("}}}", StringComparison.Ordinal))
+      {
+         return false;
+      }
+
+      var inner = trimmed[2..^2];
+      return inner.IndexOf("}}", StringComparison.Ordinal) == -1
+         && VariableSyntaxUtils.TryParseExpression(inner, out _, out _, out _);
+   }
+
    public bool CanContinue<TData>(
       int nodeIndex,
       ref LineState<TData> state,

@@ -59,10 +59,12 @@ internal static class HtmlSafetyHelper
       bool processEscapes,
       bool isImage,
       bool prependHttp,
-      out bool isExternal)
+      out bool isExternal,
+      bool prependMailto = false)
    {
       // Fast path when no URL processing options are active
       if (!prependHttp
+          && !prependMailto
           && !options.EnableSafeUrlFilter
           && options.LinkRewriter is null
           && options.BaseUrl is null)
@@ -73,12 +75,26 @@ internal static class HtmlSafetyHelper
          return;
       }
 
+      // Zero-alloc fast path for mailto: autolinks when no LinkRewriter is configured
+      if (prependMailto && options.LinkRewriter is null)
+      {
+         writer.Write("mailto:");
+         writer.WriteCommonMarkdownUrlEncoded(rawUrl, processEscapes: false);
+         isExternal = false;
+         return;
+      }
+
       string? working = null;
       var effectiveProcessEscapes = processEscapes;
 
       if (prependHttp)
       {
          working = string.Concat("http://", rawUrl);
+         effectiveProcessEscapes = false;
+      }
+      else if (prependMailto)
+      {
+         working = string.Concat("mailto:", rawUrl);
          effectiveProcessEscapes = false;
       }
 
@@ -384,8 +400,8 @@ internal static class HtmlSafetyHelper
          return false;
       }
 
-      // GFM §6.11: must be followed by whitespace, '>', '/', or end of text
-      if (i < text.Length && text[i] is not (' ' or '\t' or '\r' or '\n' or '>' or '/'))
+      // GFM §6.11: must be followed by HTML whitespace (including form feed), '>', '/', or end of text
+      if (i < text.Length && !HtmlTagUtils.IsHtmlWhitespace(text[i]) && text[i] is not ('>' or '/'))
       {
          return false;
       }
