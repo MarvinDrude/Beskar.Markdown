@@ -24,10 +24,28 @@ public static class ArrayExtensions
       
       public void WriteDebugString(ReadOnlySpan<char> rawText, ref TextWriterIndentSlim writer, int nodeIndex)
       {
-         if (nodeIndex == -1 || nodeIndex >= nodes.Length) return;
+         WriteDebugStringCore(nodes, rawText, ref writer, nodeIndex, 0);
+      }
+   }
+
+   private const int MaxDebugTraversalDepth = 128;
+
+   private static void WriteDebugStringCore(
+      MarkdownNode[] nodes,
+      ReadOnlySpan<char> rawText,
+      ref TextWriterIndentSlim writer,
+      int nodeIndex,
+      int depth)
+   {
+      if (depth > MaxDebugTraversalDepth)
+      {
+         return;
+      }
+
+      while ((uint)nodeIndex < (uint)nodes.Length)
+      {
          var node = nodes[nodeIndex];
-         
-         
+
          var textSnippet = node.TextSpan.Slice(rawText).ToString()
             .Replace("\r\n", "\\n").Replace("\n", "\\n");
 
@@ -36,14 +54,11 @@ public static class ArrayExtensions
          if (node.FirstChildIndex != -1)
          {
             writer.UpIndent();
-            nodes.WriteDebugString(rawText, ref writer, node.FirstChildIndex);
+            WriteDebugStringCore(nodes, rawText, ref writer, node.FirstChildIndex, depth + 1);
             writer.DownIndent();
          }
 
-         if (node.NextSiblingIndex != -1)
-         {
-            nodes.WriteDebugString(rawText, ref writer, node.NextSiblingIndex);
-         }
+         nodeIndex = node.NextSiblingIndex;
       }
    }
 }

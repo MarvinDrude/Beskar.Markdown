@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Parsing.Utils;
 
 namespace Beskar.Markdown.Parsing;
 
@@ -12,9 +13,9 @@ public ref struct LineState<TData>
    public MarkdownContext<TData> Context;
    public ReadOnlySpan<char> RawLine;
    public ReadOnlySpan<char> FullText;
-   
+
    public int GlobalOffset;
-   
+
    public int LeadingSpaces;
    public int FirstNonSpaceIndex;
    public char FirstChar;
@@ -23,14 +24,16 @@ public ref struct LineState<TData>
    public int VirtualSpaces { get; private set; }
    public int Column { get; private set; }
 
+   public bool WasConsumed { get; private set; }
+
    public LineState(
       MarkdownContext<TData> context,
       ReadOnlySpan<char> fullText,
-      ReadOnlySpan<char> rawLine, 
+      ReadOnlySpan<char> rawLine,
       int globalOffset)
    {
       Context = context;
-      
+
       RawLine = rawLine;
       FullText = fullText;
       GlobalOffset = globalOffset;
@@ -41,11 +44,11 @@ public ref struct LineState<TData>
    public void Slice(int length)
    {
       if (length <= 0) return;
-      
+
       length = Math.Min(length, RawLine.Length);
-      Column = AdvanceColumn(RawLine[..length], Column);
+      Column = CharClassifier.AdvanceColumn(RawLine[..length], Column + VirtualSpaces);
       RawLine = RawLine[length..];
-      
+
       GlobalOffset += length;
       VirtualSpaces = 0;
       Recalculate();
@@ -70,7 +73,7 @@ public ref struct LineState<TData>
       {
          var c = RawLine[physicalToSlice];
          var currentAmount = 0;
-         
+
          if (c == ' ')
          {
             currentAmount = 1;
@@ -107,12 +110,13 @@ public ref struct LineState<TData>
       }
 
       Column += consumedColumns;
-      
+
       Recalculate();
    }
 
    public void ConsumeRest()
    {
+      WasConsumed = true;
       if (RawLine.IsEmpty) return;
 
       GlobalOffset += RawLine.Length;
@@ -156,17 +160,5 @@ public ref struct LineState<TData>
                return;
          }
       }
-   }
-
-   private static int AdvanceColumn(ReadOnlySpan<char> text, int column)
-   {
-      for (var i = 0; i < text.Length; i++)
-      {
-         column += text[i] == '\t'
-            ? 4 - (column % 4)
-            : 1;
-      }
-
-      return column;
    }
 }

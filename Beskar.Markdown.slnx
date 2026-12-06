@@ -1,19 +1,35 @@
 <Solution>
   <Folder Name="/Additional Files/">
+    <File Path=".editorconfig" />
     <File Path=".gitattributes" />
     <File Path=".gitignore" />
     <File Path="CONTRIBUTING.md" />
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
     <File Path="LICENSE.md" />
     <File Path="NuGet.Config" />
     <File Path="README.md" />
     <File Path="SECURITY.md" />
   </Folder>
+  <Folder Name="/Documentation/">
+    <File Path="Documentation/AlertsAndContainers.md" />
+    <File Path="Documentation/CodeBlocksAndExtensions.md" />
+    <File Path="Documentation/EmphasisAndAutolinks.md" />
+    <File Path="Documentation/Footnotes.md" />
+    <File Path="Documentation/FrontMatterAndHeaders.md" />
+    <File Path="Documentation/Mathematics.md" />
+    <File Path="Documentation/README.md" />
+    <File Path="Documentation/RenderingAndUtf8.md" />
+    <File Path="Documentation/SafetyAndLinks.md" />
+    <File Path="Documentation/Variables.md" />
+  </Folder>
   <Project Path="Beskar.Markdown.Benchmarks/Beskar.Markdown.Benchmarks.csproj" />
   <Project Path="Beskar.Markdown.Examples/Beskar.Markdown.Examples.csproj" />
+  <Project Path="Beskar.Markdown.Examples.Aot/Beskar.Markdown.Examples.Aot.csproj" />
   <Project Path="Beskar.Markdown.Experiments/Beskar.Markdown.Experiments.csproj" />
   <Project Path="Beskar.Markdown.Fuzzing/Beskar.Markdown.Fuzzing.csproj" />
+  <Project Path="Beskar.Markdown.StressTests/Beskar.Markdown.StressTests.csproj" />
   <Project Path="Beskar.Markdown.Tests/Beskar.Markdown.Tests.csproj" />
   <Project Path="Beskar.Markdown/Beskar.Markdown.csproj" />
 </Solution>

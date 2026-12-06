@@ -188,7 +188,7 @@ public sealed class PlainInlineTests
          .WithVariables(true)
          .Build();
       
-      var text = BeMarkdown.ToContextualPlainText(markdown.AsSpan(), options.ParserOptions, RenderOptions.PlainDefault, data);
+      var text = BeMarkdown.ToContextualPlainText(markdown.AsSpan(), options.ParserOptions, options.PlainRenderOptions, data);
       await Assert.That(text.TrimEnd()).IsEqualTo("Hello, Alice!");
    }
 }

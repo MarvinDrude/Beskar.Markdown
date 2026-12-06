@@ -1,7 +1,6 @@
 using Beskar.Markdown.Parsing.Interfaces;
 using Beskar.Markdown.Parsing.Models;
-using Beskar.Memory.Buffers;
-using Beskar.Memory.Writers;
+using Beskar.Markdown.Parsing.Utils;
 
 namespace Beskar.Markdown.Parsing.Inlines;
 
@@ -11,75 +10,43 @@ public sealed class EscapeCharParser : IInlineParser
    public int SupportedTypeValue => (int)NodeType.Text;
 
    public char TriggerChar => '\\';
-   public char TriggerAltChar => '\\';
-   
-   private readonly LineBreakParser _lineBreakParser = new();
-   
-   public bool TryMatch<TData>(ref InlineState<TData> state, int parentIndex, 
-      ref BufferWriter<MarkdownNode> writer, scoped ref InlineParser<TData> parser,
+   public char TriggerAltChar => '\0';
+
+   public bool TryMatch<TData>(
+      ref InlineState<TData> state,
+      int parentIndex,
+      ref MarkdownNodeArena arena,
+      scoped ref InlineParser<TData> parser,
       ParserOptions options)
    {
       var text = state.RemainingText;
       if (text.Length < 2)
       {
-         var parent = writer.WrittenSpan[parentIndex];
-         if (parent.Type is NodeType.Header || !state.HasContentOnNextLine())
+         var nextOffset = state.GlobalOffset + 1;
+         var isFollowedByLineEnding = !state.IsLastLine
+            && nextOffset < state.RawText.Length
+            && state.RawText[nextOffset] is '\r' or '\n';
+
+         if (!isFollowedByLineEnding)
          {
-            // Treat as literal text instead of a line break if no further content
-            return CreateLiteralNode(ref state, parentIndex, ref writer, ref parser);
+            parser.AddInlineNode(ref arena, parentIndex, NodeType.Text, state.GlobalOffset, 1);
+            state.Advance(1);
+            return true;
          }
-         
-         return _lineBreakParser.TryMatch(ref state, parentIndex, 
-            ref writer, ref parser, options);
+
+         // Hard line break: trailing backslash immediately before a line ending inside the same block
+         parser.AddInlineNode(ref arena, parentIndex, NodeType.LineBreak, state.GlobalOffset, 1);
+         state.Advance(1);
+         return true;
       }
 
-      var nextChar = text[1];
-      if (IsEscapable(nextChar))
+      if (CharClassifier.IsAsciiPunctuation(text[1]))
       {
-         var nodeIndex = writer.WrittenSpan.Length;
-         writer.Add(new MarkdownNode()
-         {
-            Type = NodeType.Text,
-            TextSpan = new TextSpan(state.GlobalOffset + 1, 1),
-            FirstChildIndex = -1,
-            NextSiblingIndex = -1
-         });
-
-         parser.LinkInlineNode(ref writer, parentIndex, nodeIndex);
-         
+         parser.AddInlineNode(ref arena, parentIndex, NodeType.Text, state.GlobalOffset + 1, 1);
          state.Advance(2);
          return true;
       }
 
       return false;
-   }
-   
-   private static bool CreateLiteralNode<TData>(ref InlineState<TData> state, int parentIndex, 
-      ref BufferWriter<MarkdownNode> writer, scoped ref InlineParser<TData> parser)
-   {
-      var nodeIndex = writer.WrittenSpan.Length;
-      writer.Add(new MarkdownNode()
-      {
-         Type = NodeType.Text,
-         TextSpan = new TextSpan(state.GlobalOffset, 1),
-         FirstChildIndex = -1,
-         NextSiblingIndex = -1
-      });
-
-      parser.LinkInlineNode(ref writer, parentIndex, nodeIndex);
-      state.Advance(1);
-      return true;
-   }
-   
-   private static bool IsEscapable(char c)
-   {
-      return c switch
-      {
-         '\\' or '`' or '*' or '_' or '{' or '}' or '[' or ']' or
-            '(' or ')' or '#' or '+' or '-' or '.' or '!' or '>' or
-            '"' or '\'' or '$' or '%' or '&' or ',' or '/' or ':' or
-            ';' or '<' or '=' or '?' or '@' or '^' or '|' or '~' => true,
-         _ => false
-      };
    }
 }

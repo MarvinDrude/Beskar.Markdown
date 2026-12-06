@@ -1,7 +1,7 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Rendering.Common;
 using Beskar.Markdown.Rendering.Interfaces;
-using Beskar.Memory.Buffers;
 using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Rendering.Html.Blocks;
@@ -18,121 +18,63 @@ public sealed class HtmlHeaderRenderer : INodeRenderer
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
+      var level = current.HeadingLevel;
+
       if (options.EnableSluggableHeaders)
       {
-         writer.WriteInterpolated($"<h{current.HeadingLevel} id=\"");
-         WriteUniqueSlug(context, ref writer, current, nodes, rawText);
+         writer.Write(GetOpenTagWithId(level));
+         var slug = HeaderSlugHelper.RecordUniqueSlug(context, in current, nodes, rawText, options);
+         writer.Write(slug);
          writer.Write("\">");
       }
       else
       {
-         writer.WriteInterpolated($"<h{current.HeadingLevel}>");
+         writer.Write(GetOpenTag(level));
       }
 
       current.RenderChildren(context, rawText, nodes, ref writer, options);
 
+      var closeTag = GetCloseTag(level);
       if (options.AddBlockNewLines)
       {
-         writer.WriteLineInterpolated($"</h{current.HeadingLevel}>");
+         writer.WriteLine(closeTag);
       }
       else
       {
-         writer.WriteInterpolated($"</h{current.HeadingLevel}>");
+         writer.Write(closeTag);
       }
    }
 
-   private static void WriteUniqueSlug<TData>(
-      MarkdownContext<TData> context,
-      ref TextWriterIndentSlim writer, in MarkdownNode header,
-      ReadOnlySpan<MarkdownNode> nodes, ReadOnlySpan<char> rawText)
+   private static ReadOnlySpan<char> GetOpenTag(int level) => level switch
    {
-      var hasWrittenContent = false;
-      var pendingHyphen = false;
+      1 => "<h1>",
+      2 => "<h2>",
+      3 => "<h3>",
+      4 => "<h4>",
+      5 => "<h5>",
+      6 => "<h6>",
+      _ => "<h6>"
+   };
 
-      var slugWriter = new TextWriterIndentSlim(stackalloc char[128], stackalloc char[1]);
-      var plainTextWriter = new TextWriterIndentSlim(stackalloc char[128], stackalloc char[1]);
-
-      try
-      {
-         GenerateSlugAndPlainText(
-            header.FirstChildIndex, ref slugWriter, ref plainTextWriter, 
-            nodes, rawText, ref hasWrittenContent, ref pendingHyphen);
-
-         if (!hasWrittenContent)
-         {
-            slugWriter.Write("section");
-            plainTextWriter.Write("section");
-         }
-
-         var baseSlug = slugWriter.ToString();
-         var plainText = plainTextWriter.ToString();
-         
-         var uniqueSlug = baseSlug;
-         var counter = 1;
-
-         while (context.SlugToPlainText.ContainsKey(uniqueSlug))
-         {
-            uniqueSlug = $"{baseSlug}-{counter++}";
-         }
-
-         context.SlugToPlainText[uniqueSlug] = plainText;
-         context.Headers.Add(new HeaderInfo(uniqueSlug, plainText, header.HeadingLevel));
-         writer.Write(uniqueSlug);
-      }
-      finally
-      {
-         slugWriter.Dispose();
-         plainTextWriter.Dispose();
-      }
-   }
-
-   private static void GenerateSlugAndPlainText(
-      int childIdx, ref TextWriterIndentSlim slugWriter, ref TextWriterIndentSlim plainTextWriter,
-      ReadOnlySpan<MarkdownNode> nodes, ReadOnlySpan<char> rawText,
-      ref bool hasWrittenContent, ref bool pendingHyphen)
+   private static ReadOnlySpan<char> GetOpenTagWithId(int level) => level switch
    {
-      Span<char> charBuffer = stackalloc char[1];
-      while (childIdx != -1)
-      {
-         ref readonly var child = ref nodes[childIdx];
-         
-         if (child.Type is NodeType.Text or NodeType.InlineCode)
-         {
-            var text = rawText.Slice(
-               child.TextSpan.Start, child.TextSpan.Length);
+      1 => "<h1 id=\"",
+      2 => "<h2 id=\"",
+      3 => "<h3 id=\"",
+      4 => "<h4 id=\"",
+      5 => "<h5 id=\"",
+      6 => "<h6 id=\"",
+      _ => "<h6 id=\""
+   };
 
-            plainTextWriter.Write(text);
-
-            foreach (var c in text)
-            {
-               if (char.IsLetterOrDigit(c))
-               {
-                  if (pendingHyphen)
-                  {
-                     charBuffer[0] = '-';
-                     slugWriter.Write(charBuffer);
-                     pendingHyphen = false;
-                  }
-
-                  charBuffer[0] = char.ToLowerInvariant(c);
-                  slugWriter.Write(charBuffer);
-                  hasWrittenContent = true;
-               }
-               else if (hasWrittenContent && (c is ' ' or '-' or '_'))
-               {
-                  pendingHyphen = true;
-               }
-            }
-         }
-
-         if (child.FirstChildIndex != -1)
-         {
-            GenerateSlugAndPlainText(
-               child.FirstChildIndex, ref slugWriter, ref plainTextWriter, 
-               nodes, rawText, ref hasWrittenContent, ref pendingHyphen);
-         }
-
-         childIdx = child.NextSiblingIndex;
-      }
-   }
+   private static ReadOnlySpan<char> GetCloseTag(int level) => level switch
+   {
+      1 => "</h1>",
+      2 => "</h2>",
+      3 => "</h3>",
+      4 => "</h4>",
+      5 => "</h5>",
+      6 => "</h6>",
+      _ => "</h6>"
+   };
 }

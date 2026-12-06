@@ -5,6 +5,7 @@ public enum NodeType
    // Meta
    Document,
    IndentedCodeFragment,
+   RawLineFragment,
    
    // Blocks
    BlockQuote,
@@ -35,7 +36,19 @@ public enum NodeType
    LineBreak,
    StrikeThrough,
    Autolink,
-   Variable
+   Variable,
+
+   // Optional Built-In Extension Nodes
+   AlertBlock,
+   FootnoteDefinition,
+   FootnoteReference,
+   MathBlock,
+   MathInline,
+   CustomContainer,
+   Marked,
+   Inserted,
+   Superscript,
+   Subscript
    
    // Custom User Space
 }

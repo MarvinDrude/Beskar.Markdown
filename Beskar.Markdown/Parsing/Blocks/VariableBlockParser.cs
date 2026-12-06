@@ -1,8 +1,6 @@
-using System;
 using Beskar.Markdown.Parsing.Interfaces;
 using Beskar.Markdown.Parsing.Models;
-using Beskar.Memory.Buffers;
-using Beskar.Memory.Writers;
+using Beskar.Markdown.Parsing.Utils;
 
 namespace Beskar.Markdown.Parsing.Blocks;
 
@@ -10,8 +8,15 @@ public sealed class VariableBlockParser : IBlockParser
 {
    public int Priority => 10_065;
    public int SupportedTypeValue => (int)NodeType.Variable;
+   public bool CanRemainOpen => false;
+   public bool CanInterruptParagraph => false;
+   public ReadOnlySpan<char> LeadingTriggerChars => "{";
+   public bool RequiresUnindented => true;
 
-   public int TryMatch<TData>(ref LineState<TData> state, int parentIndex, ref BufferWriter<MarkdownNode> writer)
+   public int TryMatch<TData>(
+      ref LineState<TData> state,
+      in BlockMatchContext matchContext,
+      ref MarkdownNodeArena arena)
    {
       if (state.IsBlank || state.LeadingSpaces >= 4)
       {
@@ -19,107 +24,134 @@ public sealed class VariableBlockParser : IBlockParser
       }
 
       var rawLine = state.RawLine;
-      var trimmed = rawLine[state.FirstNonSpaceIndex..].TrimEnd();
+      var contentStart = state.FirstNonSpaceIndex;
+      var trimmed = rawLine[contentStart..].TrimEnd(" \t");
 
-      if (trimmed.Length < 4 || trimmed[0] != '{' 
-            || trimmed[1] != '{' || (trimmed.Length > 2 && trimmed[2] == '{') 
-            || !trimmed.EndsWith("}}") || trimmed.EndsWith("}}}"))
+      if (trimmed.Length < 4
+          || trimmed[0] != '{'
+          || trimmed[1] != '{'
+          || (trimmed.Length > 2 && trimmed[2] == '{')
+          || !trimmed.EndsWith("}}", StringComparison.Ordinal)
+          || trimmed.EndsWith("}}}", StringComparison.Ordinal))
       {
          return -1;
       }
 
-      var innerWithoutEnds = trimmed[2..^2];
-      var closeIndex = innerWithoutEnds.IndexOf("}}");
-      if (closeIndex != -1)
+      var inner = trimmed[2..^2];
+      if (inner.IndexOf("}}", StringComparison.Ordinal) != -1)
       {
          return -1;
       }
 
-      if (innerWithoutEnds.IsEmpty || innerWithoutEnds.IsWhiteSpace())
+      if (!VariableSyntaxUtils.TryParseExpression(inner, out var nameRelStart, out var nameLength, out var format))
       {
          return -1;
       }
 
-      var format = VariableFormat.Text;
-      var trimmedInner = innerWithoutEnds.Trim();
-
-      ReadOnlySpan<char> nameSpan;
-
-      var doubleColonIdx = trimmedInner.LastIndexOf("::", StringComparison.Ordinal);
-      if (doubleColonIdx >= 0)
+      if (format == VariableFormat.Text)
       {
-         var mod = trimmedInner[(doubleColonIdx + 2)..].Trim();
-         if (mod.Equals("html", StringComparison.OrdinalIgnoreCase))
+         if ((matchContext.ParentIndex != -1 && arena.GetReadOnlyRef(matchContext.ParentIndex).Type == NodeType.ListItem)
+             || IsFollowedBySetextUnderline(in state))
          {
-            format = VariableFormat.Html;
-            nameSpan = trimmedInner[..doubleColonIdx].Trim();
-         }
-         else
-         {
-            nameSpan = trimmedInner;
-         }
-      }
-      else
-      {
-         var colonIdx = trimmedInner.LastIndexOf(':');
-         if (colonIdx >= 0)
-         {
-            var mod = trimmedInner[(colonIdx + 1)..].Trim();
-            if (mod.Equals("md", StringComparison.OrdinalIgnoreCase) ||
-                mod.Equals("markdown", StringComparison.OrdinalIgnoreCase))
-            {
-               format = VariableFormat.Markdown;
-               nameSpan = trimmedInner[..colonIdx].Trim();
-            }
-            else if (mod.Equals("html", StringComparison.OrdinalIgnoreCase))
-            {
-               format = VariableFormat.Html;
-               nameSpan = trimmedInner[..colonIdx].Trim();
-            }
-            else if (mod.Equals("text", StringComparison.OrdinalIgnoreCase) ||
-                     mod.Equals("plain", StringComparison.OrdinalIgnoreCase))
-            {
-               format = VariableFormat.Text;
-               nameSpan = trimmedInner[..colonIdx].Trim();
-            }
-            else
-            {
-               nameSpan = trimmedInner;
-            }
-         }
-         else
-         {
-            nameSpan = trimmedInner;
+            return -1;
          }
       }
 
-      nameSpan = nameSpan.Trim("{} \t".AsSpan());
-      if (nameSpan.IsEmpty)
-      {
-         return -1;
-      }
+      var nameStart = state.GlobalOffset + contentStart + 2 + nameRelStart;
 
-      var relativeStart = rawLine.IndexOf(nameSpan);
-      var nameStart = state.GlobalOffset + relativeStart;
-      var nameLength = nameSpan.Length;
+      var node = MarkdownNode.Create(NodeType.Variable, new TextSpan(nameStart, nameLength));
+      node.VariableFormat = format;
+      node.VariableIsBlock = 1;
 
-      var nodeIndex = writer.WrittenSpan.Length;
-      writer.Add(new MarkdownNode
-      {
-         Type = NodeType.Variable,
-         TextSpan = new TextSpan(nameStart, nameLength),
-         VariableFormat = format,
-         VariableIsBlock = 1,
-         FirstChildIndex = -1,
-         LastChildIndex = -1,
-         NextSiblingIndex = -1
-      });
-
+      var nodeIndex = arena.Add(in node);
       state.ConsumeRest();
       return nodeIndex;
    }
 
-   public bool CanContinue<TData>(ref MarkdownNode node, ref LineState<TData> state, ref BufferWriter<MarkdownNode> writer)
+   private static bool IsFollowedBySetextUnderline<TData>(in LineState<TData> state)
+   {
+      var fullText = state.FullText;
+      var pos = state.GlobalOffset + state.RawLine.Length;
+      if (pos >= fullText.Length)
+      {
+         return false;
+      }
+
+      if (fullText[pos] == '\r')
+      {
+         pos++;
+         if (pos < fullText.Length && fullText[pos] == '\n')
+         {
+            pos++;
+         }
+      }
+      else if (fullText[pos] == '\n')
+      {
+         pos++;
+      }
+      else
+      {
+         return false;
+      }
+
+      var spaces = 0;
+      while (pos < fullText.Length && fullText[pos] == ' ' && spaces < 4)
+      {
+         spaces++;
+         pos++;
+      }
+
+      if (spaces >= 4 || pos >= fullText.Length)
+      {
+         return false;
+      }
+
+      var marker = fullText[pos];
+      if (marker is not ('=' or '-'))
+      {
+         return false;
+      }
+
+      while (pos < fullText.Length && fullText[pos] == marker)
+      {
+         pos++;
+      }
+
+      while (pos < fullText.Length && fullText[pos] is ' ' or '\t')
+      {
+         pos++;
+      }
+
+      return pos >= fullText.Length || fullText[pos] is '\r' or '\n';
+   }
+
+   internal static bool IsVariableBlockStart<TData>(in LineState<TData> state)
+   {
+      if (state.IsBlank || state.LeadingSpaces >= 4 || state.FirstChar != '{')
+      {
+         return false;
+      }
+
+      var trimmed = state.RawLine[state.FirstNonSpaceIndex..].TrimEnd(" \t");
+      if (trimmed.Length < 4
+          || trimmed[0] != '{'
+          || trimmed[1] != '{'
+          || (trimmed.Length > 2 && trimmed[2] == '{')
+          || !trimmed.EndsWith("}}", StringComparison.Ordinal)
+          || trimmed.EndsWith("}}}", StringComparison.Ordinal))
+      {
+         return false;
+      }
+
+      var inner = trimmed[2..^2];
+      return inner.IndexOf("}}", StringComparison.Ordinal) == -1
+         && VariableSyntaxUtils.TryParseExpression(inner, out _, out _, out _);
+   }
+
+   public bool CanContinue<TData>(
+      int nodeIndex,
+      ref LineState<TData> state,
+      ref MarkdownNodeArena arena)
    {
       return false;
    }

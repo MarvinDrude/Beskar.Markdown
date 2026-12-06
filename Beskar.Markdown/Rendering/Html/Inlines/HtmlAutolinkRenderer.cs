@@ -1,7 +1,7 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Rendering.Common;
 using Beskar.Markdown.Rendering.Interfaces;
-using Beskar.Memory.Buffers;
 using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Rendering.Html.Inlines;
@@ -21,15 +21,21 @@ public sealed class HtmlAutolinkRenderer : INodeRenderer
       var url = current.TextSpan.Slice(rawText);
 
       writer.Write("<a href=\"");
-      if (current.IsEmail != 0)
-      {
-         writer.Write("mailto:");
-      }
+      HtmlSafetyHelper.WriteResolvedUrl(
+         url,
+         ref writer,
+         options,
+         processEscapes: false,
+         isImage: false,
+         prependHttp: current.IsEmail == 0 && current.IsWwwAutolink != 0,
+         out var isExternal,
+         prependMailto: current.IsEmail != 0);
+
+      writer.Write("\"");
+      HtmlSafetyHelper.WriteExternalLinkAttributes(ref writer, options, isExternal);
+      writer.Write(">");
       
-      writer.WriteCommonMarkdownUrlEncoded(url, processEscapes: false);
-      writer.Write("\">");
-      
-      writer.WriteHtmlEncoded(url, encodeApostrophe: false);
+      writer.WriteMarkdownHtmlEncoded(url, encodeApostrophe: false);
       writer.Write("</a>");
    }
 }

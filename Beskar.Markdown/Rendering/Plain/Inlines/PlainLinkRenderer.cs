@@ -18,11 +18,20 @@ public sealed class PlainLinkRenderer : INodeRenderer
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
-      var url = rawText.Slice(current.LinkUrlStart, current.LinkUrlLength);
+      if (options.IsMetadataPlainRender)
+      {
+         if (current.FirstChildIndex != -1)
+         {
+            current.RenderChildren(context, rawText, nodes, ref writer, options);
+         }
+         return;
+      }
+
+      var rawUrl = rawText.Slice(current.LinkUrlStart, current.LinkUrlLength);
 
       if (current.FirstChildIndex == -1)
       {
-         writer.Write(url);
+         writer.WriteHtmlDecoded(rawUrl);
          return;
       }
 
@@ -30,11 +39,50 @@ public sealed class PlainLinkRenderer : INodeRenderer
       current.RenderChildren(context, rawText, nodes, ref writer, options);
       var linkText = writer.WrittenSpan[beforeCount..];
 
-      if (!url.IsEmpty && !linkText.SequenceEqual(url))
+      if (rawUrl.IsEmpty)
       {
-         writer.Write(" (");
-         writer.Write(url);
-         writer.Write(")");
+         return;
+      }
+
+      if (rawUrl.IndexOfAny('\\', '&', '\0') == -1)
+      {
+         if (linkText.IsEmpty)
+         {
+            writer.WriteNullSafe(rawUrl);
+         }
+         else if (!linkText.SequenceEqual(rawUrl))
+         {
+            writer.Write(" (");
+            writer.WriteNullSafe(rawUrl);
+            writer.Write(")");
+         }
+         return;
+      }
+
+      var decodedWriter = new TextWriterIndentSlim(stackalloc char[Math.Clamp(rawUrl.Length, 32, 256)], stackalloc char[1]);
+      try
+      {
+         decodedWriter.WriteHtmlDecoded(rawUrl);
+         var decodedUrl = decodedWriter.WrittenSpan;
+         if (decodedUrl.IsEmpty)
+         {
+            return;
+         }
+
+         if (linkText.IsEmpty)
+         {
+            writer.Write(decodedUrl);
+         }
+         else if (!linkText.SequenceEqual(decodedUrl))
+         {
+            writer.Write(" (");
+            writer.Write(decodedUrl);
+            writer.Write(")");
+         }
+      }
+      finally
+      {
+         decodedWriter.Dispose();
       }
    }
 }

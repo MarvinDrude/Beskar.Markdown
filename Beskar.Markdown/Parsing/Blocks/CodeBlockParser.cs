@@ -1,9 +1,5 @@
-using System.Resources;
-using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Interfaces;
 using Beskar.Markdown.Parsing.Models;
-using Beskar.Memory.Buffers;
-using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Parsing.Blocks;
 
@@ -11,152 +7,175 @@ public sealed class CodeBlockParser : IBlockParser
 {
    public int Priority => 10_100;
    public int SupportedTypeValue => (int)NodeType.CodeBlock;
-   
-   public int TryMatch<TData>(ref LineState<TData> state, int parentIndex, ref BufferWriter<MarkdownNode> writer)
+
+   public ReadOnlySpan<char> LeadingTriggerChars => "`~";
+   public bool RequiresUnindented => true;
+
+   public int TryMatch<TData>(
+      ref LineState<TData> state,
+      in BlockMatchContext matchContext,
+      ref MarkdownNodeArena arena)
    {
       if (state.IsBlank || state.LeadingSpaces >= 4)
       {
          return -1;
       }
-      
+
       var marker = state.FirstChar;
-      if (marker != '`' && marker != '~')
+      if (marker is not ('`' or '~'))
       {
          return -1;
       }
-      
-      var count = 0;
+
       var rawLine = state.RawLine;
       var i = state.FirstNonSpaceIndex;
-      
-      for (; i < rawLine.Length; i++)
+      var count = 0;
+
+      while (i < rawLine.Length && rawLine[i] == marker)
       {
-         if (rawLine[i] == marker)
-         {
-            count++;
-         }
-         else
-         {
-            break;
-         }
+         count++;
+         i++;
       }
-      
-      if (count < 3) return -1;
-      
+
+      if (count < 3)
+      {
+         return -1;
+      }
+
       var langStart = -1;
       var langLength = 0;
-      
-      for (; i < rawLine.Length; i++)
+
+      while (i < rawLine.Length && rawLine[i] is ' ' or '\t')
       {
-         if (rawLine[i] != ' ' && rawLine[i] != '\t')
-         {
-            langStart = i;
-            break;
-         }
+         i++;
       }
-      
-      if (langStart != -1)
+
+      if (i < rawLine.Length)
       {
+         langStart = i;
          var langEnd = langStart;
-         for (; langEnd < rawLine.Length; langEnd++)
+         while (langEnd < rawLine.Length && rawLine[langEnd] is not (' ' or '\t'))
          {
-            if (rawLine[langEnd] == ' ' || rawLine[langEnd] == '\t') break;
+            langEnd++;
          }
-         
+
          langLength = langEnd - langStart;
+
          if (marker == '`')
          {
             for (var j = langStart; j < rawLine.Length; j++)
             {
-               if (rawLine[j] == '`') return -1;
+               if (rawLine[j] == '`')
+               {
+                  return -1;
+               }
             }
          }
       }
-      
-      var nodeIndex = writer.WrittenSpan.Length;
-      writer.Add(new MarkdownNode()
-      {
-         Type = NodeType.CodeBlock,
-         TextSpan = new TextSpan(-1, 0),
-         FirstChildIndex = -1,
-         NextSiblingIndex = -1,
-         CodeBlockMarker = marker,
-         CodeBlockFenceCount = (ushort)count,
-         CodeBlockIndent = (ushort)state.LeadingSpaces,
-         CodeLangSpanStart = langStart != -1 ? state.GlobalOffset + langStart : 0,
-         CodeLangSpanLength = (ushort)langLength
-      });
 
+      // Use per-line fragments when nested inside a container (e.g. BlockQuote/ListItem)
+      // or when indented, so container markers and fence indentation are stripped accurately
+      // and blank lines inside indented blocks are preserved.
+      var useFragments = matchContext.ParentIndex != 0 || state.LeadingSpaces > 0;
+
+      var node = MarkdownNode.Create(NodeType.CodeBlock, new TextSpan(-1, 0));
+      node.CodeBlockMarker = marker;
+      node.CodeBlockFenceCount = (ushort)Math.Min(count, ushort.MaxValue);
+      node.CodeBlockIndent = (ushort)state.LeadingSpaces;
+      node.CodeLangSpanStart = langStart != -1 ? state.GlobalOffset + langStart : -1;
+      node.CodeLangSpanLength = langLength;
+      node.CodeBlockUsesFragments = (byte)(useFragments ? 1 : 0);
+
+      var nodeIndex = arena.Add(in node);
       state.ConsumeRest();
       return nodeIndex;
    }
 
-   public bool CanContinue<TData>(ref MarkdownNode node, ref LineState<TData> state, 
-      ref BufferWriter<MarkdownNode> writer)
+   public bool CanContinue<TData>(
+      int nodeIndex,
+      ref LineState<TData> state,
+      ref MarkdownNodeArena arena)
    {
-      var marker = node.CodeBlockMarker;
-      var minCount = node.CodeBlockFenceCount;
+      ref readonly var snapshot = ref arena.GetReadOnlyRef(nodeIndex);
+      var marker = snapshot.CodeBlockMarker;
+      var minCount = snapshot.CodeBlockFenceCount;
+      var indent = snapshot.CodeBlockIndent;
+      var useFragments = snapshot.CodeBlockUsesFragments == 1;
 
-      var isClosingFence = false;
-      
-      // A closing fence cannot be indented by 4 or more spaces, and must start with the same marker
+      // Check closing fence (0..3 leading spaces, >= minCount markers, only spaces/tabs after)
       if (!state.IsBlank && state.LeadingSpaces < 4 && state.FirstChar == marker)
       {
+         var rawLine = state.RawLine;
          var count = 0;
-         for (var i = state.FirstNonSpaceIndex; i < state.RawLine.Length; i++)
+         var i = state.FirstNonSpaceIndex;
+
+         while (i < rawLine.Length && rawLine[i] == marker)
          {
-            if (state.RawLine[i] == marker) count++;
-            else break;
+            count++;
+            i++;
          }
 
          if (count >= minCount)
          {
-            isClosingFence = true;
-            for (var i = state.FirstNonSpaceIndex + count; i < state.RawLine.Length; i++)
+            var isClosingFence = true;
+            for (; i < rawLine.Length; i++)
             {
-               var c = state.RawLine[i];
-               if (c != ' ' && c != '\t' && c != '\r' && c != '\n')
+               if (rawLine[i] is not (' ' or '\t'))
                {
                   isClosingFence = false;
                   break;
                }
             }
-            
+
             if (isClosingFence)
             {
-               // Correctly get the last new line in the code block
-               if (node.TextSpan.Start != -1)
+               if (!useFragments)
                {
-                  var closingLineStart = state.GlobalOffset;
-                  while (closingLineStart > node.TextSpan.Start)
+                  ref var nodeRef = ref arena.GetRef(nodeIndex);
+                  if (nodeRef.TextSpan.Start != -1)
                   {
-                     var previous = state.FullText[closingLineStart - 1];
-                     if (previous is '\n' or '\r')
+                     var closingLineStart = state.GlobalOffset;
+                     while (closingLineStart > nodeRef.TextSpan.Start)
                      {
-                        break;
+                        if (state.FullText[closingLineStart - 1] is '\n' or '\r')
+                        {
+                           break;
+                        }
+                        closingLineStart--;
                      }
 
-                     closingLineStart--;
+                     nodeRef.TextSpan = nodeRef.TextSpan with { Length = closingLineStart - nodeRef.TextSpan.Start };
                   }
-
-                  var newLength = closingLineStart - node.TextSpan.Start;
-                  node.TextSpan = node.TextSpan with { Length = newLength };
+                  else
+                  {
+                     nodeRef.TextSpan = new TextSpan(state.GlobalOffset, 0);
+                  }
                }
+
+               state.ConsumeRest();
+               return false;
             }
          }
       }
 
-      if (isClosingFence)
+      if (useFragments)
       {
-         state.ConsumeRest();
-         if (node.TextSpan.Start == -1)
+         if (indent > 0 && state.LeadingSpaces > 0)
          {
-            node.TextSpan = new TextSpan(state.GlobalOffset, 0);
+            state.SliceIndentation(Math.Min(state.LeadingSpaces, indent));
          }
-         
-         return false;
+
+         var fragment = MarkdownNode.Create(
+            NodeType.RawLineFragment,
+            new TextSpan(state.GlobalOffset, state.RawLine.Length));
+         fragment.LeadingVirtualSpaces = (byte)state.VirtualSpaces;
+         arena.AddChild(nodeIndex, in fragment);
+
+         state.ConsumeRest();
+         return true;
       }
-      
+
+      ref var node = ref arena.GetRef(nodeIndex);
       if (node.TextSpan.Start == -1)
       {
          node.TextSpan = new TextSpan(state.GlobalOffset, state.RawLine.Length);
@@ -166,23 +185,62 @@ public sealed class CodeBlockParser : IBlockParser
          var newLength = (state.GlobalOffset - node.TextSpan.Start) + state.RawLine.Length;
          node.TextSpan = node.TextSpan with { Length = newLength };
       }
-      
+
       state.ConsumeRest();
 
       var remainingChars = state.FullText.Length - state.GlobalOffset;
-
-      if ((remainingChars == 1 && state.FullText[state.GlobalOffset] == '\n') ||
-         (remainingChars == 2 && state.FullText[state.GlobalOffset] == '\r' 
-            && state.FullText[state.GlobalOffset + 1] == '\n'))
+      if ((remainingChars == 1 && state.FullText[state.GlobalOffset] is '\n' or '\r') ||
+          (remainingChars == 2 && state.FullText[state.GlobalOffset] == '\r'
+             && state.FullText[state.GlobalOffset + 1] == '\n'))
       {
-         // If an open code block isn't closed and the document ends
          if (node.TextSpan.Start != -1)
          {
-            var newLength = state.FullText.Length - node.TextSpan.Start;
-            node.TextSpan = node.TextSpan with { Length = newLength };
+            node.TextSpan = node.TextSpan with { Length = state.FullText.Length - node.TextSpan.Start };
          }
       }
-      
-      return !isClosingFence;
+
+      return true;
+   }
+
+   internal static bool IsFenceStart<TData>(in LineState<TData> state)
+   {
+      if (state.IsBlank || state.LeadingSpaces >= 4)
+      {
+         return false;
+      }
+
+      var marker = state.FirstChar;
+      if (marker is not ('`' or '~'))
+      {
+         return false;
+      }
+
+      var rawLine = state.RawLine;
+      var i = state.FirstNonSpaceIndex;
+      var count = 0;
+
+      while (i < rawLine.Length && rawLine[i] == marker)
+      {
+         count++;
+         i++;
+      }
+
+      if (count < 3)
+      {
+         return false;
+      }
+
+      if (marker == '`')
+      {
+         for (; i < rawLine.Length; i++)
+         {
+            if (rawLine[i] == '`')
+            {
+               return false;
+            }
+         }
+      }
+
+      return true;
    }
 }

@@ -1,9 +1,7 @@
-using Beskar.Markdown.Parsing.Models;
+using System.Buffers;
 using Beskar.Markdown.Parsing.Interfaces;
-using Beskar.Markdown.Extensions;
+using Beskar.Markdown.Parsing.Models;
 using Beskar.Markdown.Parsing.Utils;
-using Beskar.Memory.Buffers;
-using Beskar.Memory.Writers;
 
 namespace Beskar.Markdown.Parsing.Blocks;
 
@@ -11,129 +9,488 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
 {
    public int Priority => 100;
    public int SupportedTypeValue => (int)NodeType.LinkReferenceDefinition;
-   
+   public bool CanInterruptParagraph => false;
+   public ReadOnlySpan<char> LeadingTriggerChars => "[";
+   public bool RequiresUnindented => true;
+
    public int TryMatch<TData>(
-      ref LineState<TData> state, 
-      int parentIndex, 
-      ref BufferWriter<MarkdownNode> writer)
+      ref LineState<TData> state,
+      in BlockMatchContext matchContext,
+      ref MarkdownNodeArena arena)
    {
-      if (state.LeadingSpaces >= 4 || state.FirstChar != '[')
-         return -1;
-
-      var line = state.RawLine;
-      var i = state.FirstNonSpaceIndex;
-
-      if (!TryParseLabel(line, i, out var labelEndIndex))
+      if (state.IsBlank || state.LeadingSpaces >= 4 || state.FirstChar != '[')
       {
-         if (TryParseMultilineDefinition(ref state, i, out var multilineNode, out var multilineNormalizedLabel))
-         {
-            var multilineNodeIndex = writer.WrittenSpan.Length;
-            writer.Add(multilineNode);
-            
-            state.Context.ReferenceDefinitions.TryAdd(multilineNormalizedLabel, multilineNodeIndex);
-            state.ConsumeRest();
-            
-            return multilineNodeIndex;
-         }
-
          return -1;
       }
 
-      var colonIndex = labelEndIndex + 1;
-      if (colonIndex < line.Length && line[colonIndex] == ':')
+      if (!TryParseDefinition(ref state, state.FirstNonSpaceIndex, out var node, out var normalizedLabel))
       {
-         if (!TryParseMultilineDefinition(ref state, i, out var fullNode, out var fullNormalizedLabel))
+         return -1;
+      }
+
+      var nodeIndex = arena.Add(in node);
+      state.Context.ReferenceDefinitions.TryAdd(normalizedLabel, nodeIndex);
+      state.ConsumeRest();
+      return nodeIndex;
+   }
+
+   public bool CanContinue<TData>(
+      int nodeIndex,
+      ref LineState<TData> state,
+      ref MarkdownNodeArena arena)
+   {
+      ref var node = ref arena.GetRef(nodeIndex);
+      if (node.DefinitionEndOffset <= 0)
+      {
+         return false;
+      }
+
+      var endOffset = node.DefinitionEndOffset;
+      var lineEnd = state.GlobalOffset + state.RawLine.Length;
+
+      if (lineEnd < endOffset)
+      {
+         state.ConsumeRest();
+         return true;
+      }
+
+      if (endOffset >= lineEnd)
+      {
+         state.ConsumeRest();
+      }
+      else
+      {
+         var consumeLength = Math.Clamp(endOffset - state.GlobalOffset, 0, state.RawLine.Length);
+         state.Slice(consumeLength);
+      }
+
+      node.DefinitionEndOffset = 0;
+      return false;
+   }
+
+   internal static int TryMatchInContainer<TData>(
+      ref LineState<TData> state,
+      scoped in OpenBlockStack openBlocks,
+      int containerCount,
+      ref MarkdownNodeArena arena)
+   {
+      if (state.IsBlank || state.LeadingSpaces >= 4 || state.FirstChar != '[')
+      {
+         return -1;
+      }
+
+      var nodes = arena.Nodes;
+      var builder = new FragmentTextBuilder(stackalloc char[512], stackalloc FragmentRange[16]);
+      try
+      {
+         var fullText = state.FullText;
+         var line0Start = state.GlobalOffset + state.FirstNonSpaceIndex;
+         var line0Length = state.RawLine.Length - state.FirstNonSpaceIndex;
+         builder.AppendFragment(fullText, line0Start, line0Length);
+
+         var rawPos = state.GlobalOffset + state.RawLine.Length;
+
+         // Phase 1: Scan incrementally for label closing ']' (max 999 inner chars)
+         var labelEndIndex = -1;
+         var scanPos = 1;
+         while (true)
+         {
+            var text = builder.Text;
+            var maxEnd = Math.Min(text.Length, 1001);
+            while (scanPos < maxEnd)
+            {
+               var c = text[scanPos];
+               if (c == '\\' && scanPos + 1 < text.Length && CharClassifier.IsAsciiPunctuation(text[scanPos + 1]))
+               {
+                  scanPos += 2;
+                  continue;
+               }
+
+               if (c == '[')
+               {
+                  return -1;
+               }
+
+               if (c == ']')
+               {
+                  labelEndIndex = scanPos;
+                  break;
+               }
+
+               scanPos++;
+            }
+
+            if (labelEndIndex != -1)
+            {
+               break;
+            }
+
+            if (scanPos >= 1001)
+            {
+               return -1;
+            }
+
+            if (!TryAppendNextContainerLine(ref builder, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes, allowLazy: true))
+            {
+               return -1;
+            }
+         }
+
+         if (!LinkScanUtils.TryParseLabel(builder.Text, 0, out labelEndIndex))
          {
             return -1;
          }
 
-         var fullNodeIndex = writer.WrittenSpan.Length;
-         writer.Add(fullNode);
-         
-         state.Context.ReferenceDefinitions.TryAdd(fullNormalizedLabel, fullNodeIndex);
-         state.ConsumeRest();
-         
-         return fullNodeIndex;
-      }
-
-      var labelStart = i + 1;
-      var labelLength = labelEndIndex - labelStart;
-      i = labelEndIndex + 1;
-
-      if (i >= line.Length || line[i] != ':')
-         return -1;
-      i++;
-
-      var nodeIndex = writer.WrittenSpan.Length;
-      writer.Add(new MarkdownNode
-      {
-         Type = NodeType.LinkReferenceDefinition,
-         TextSpan = default, // URL will be set later
-         TitleSpanStart = -1,
-         TitleSpanLength = 0,
-         FirstChildIndex = -1,
-         NextSiblingIndex = -1
-      });
-
-      var labelSpan = line.Slice(labelStart, labelLength);
-      var normalizedLabel = LinkUtils.NormalizeLabel(labelSpan);
-      
-      state.Context.ReferenceDefinitions.TryAdd(normalizedLabel, nodeIndex);
-      state.Slice(i);
-      
-      ContinueParsing(ref writer.GetReference(nodeIndex), ref state);
-      return nodeIndex;
-   }
-
-   public bool CanContinue<TData>(ref MarkdownNode node, ref LineState<TData> state, 
-      ref BufferWriter<MarkdownNode> writer)
-   {
-      if (node.LastChildIndex > 0)
-      {
-         var endOffset = node.LastChildIndex;
-         var lineEnd = state.GlobalOffset + state.RawLine.Length;
-
-         if (lineEnd < endOffset)
+         var i = labelEndIndex + 1;
+         if (i >= builder.Length || builder.Text[i] != ':')
          {
-            state.ConsumeRest();
-            return true;
+            return -1;
          }
 
-         var consumeLength = Math.Max(0, Math.Min(state.RawLine.Length, endOffset - state.GlobalOffset));
-         state.Slice(consumeLength);
-         
-         node.LastChildIndex = -1;
-         
+         i++;
+         CharClassifier.SkipSpacesAndTabs(builder.Text, ref i);
+
+         // Phase 2: Parse destination (same line or at most one container-continued line below)
+         if (i >= builder.Length)
+         {
+            if (!TryAppendNextContainerLine(ref builder, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes, allowLazy: true))
+            {
+               return -1;
+            }
+
+            LinkScanUtils.SkipLineEndingAndIndent(builder.Text, ref i);
+         }
+
+         if (!LinkScanUtils.TryParseDestination(builder.Text, i, out var urlEnd, out var relUrlStart, out var urlLength))
+         {
+            return -1;
+         }
+
+         if (!builder.TryMapSingleLineRange(relUrlStart, urlLength, out var urlStart))
+         {
+            return -1;
+         }
+
+         i = urlEnd;
+         var skippedTitleSeparator = CharClassifier.SkipSpacesAndTabs(builder.Text, ref i);
+         var titleStart = -1;
+         var titleLength = 0;
+
+         // Phase 3: Parse optional title (same line or following container-continued line)
+         if (i >= builder.Length)
+         {
+            var endWithoutNextLineTitle = i;
+            if (TryAppendNextContainerLine(ref builder, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes, allowLazy: false))
+            {
+               var titleLineStart = i;
+               LinkScanUtils.SkipLineEndingAndIndent(builder.Text, ref titleLineStart);
+
+               if (titleLineStart < builder.Length
+                   && builder.Text[titleLineStart] is '"' or '\'' or '('
+                   && TryScanTitleEndInContainer(ref builder, titleLineStart, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes)
+                   && LinkScanUtils.TryParseTitle(builder.Text, titleLineStart, out var nextLineTitleEnd, out var relTitleStart, out var nextTitleLen))
+               {
+                  var afterTitle = nextLineTitleEnd;
+                  CharClassifier.SkipSpacesAndTabs(builder.Text, ref afterTitle);
+
+                  if (afterTitle >= builder.Length || builder.Text[afterTitle] is '\r' or '\n')
+                  {
+                     titleStart = builder.TryMapSingleLineRange(relTitleStart, nextTitleLen, out var mappedTitleStart)
+                        ? mappedTitleStart
+                        : state.Context.AddMultilineTitle(builder.Text.Slice(relTitleStart, nextTitleLen));
+                     titleLength = nextTitleLen;
+                     i = afterTitle;
+                  }
+                  else
+                  {
+                     i = endWithoutNextLineTitle;
+                  }
+               }
+               else
+               {
+                  i = endWithoutNextLineTitle;
+               }
+            }
+         }
+         else if (skippedTitleSeparator && builder.Text[i] is '"' or '\'' or '(')
+         {
+            if (!TryScanTitleEndInContainer(ref builder, i, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes)
+                || !LinkScanUtils.TryParseTitle(builder.Text, i, out var titleEnd, out var relTitleStart, out var parsedTitleLen))
+            {
+               return -1;
+            }
+
+            titleStart = builder.TryMapSingleLineRange(relTitleStart, parsedTitleLen, out var mappedTitleStart)
+               ? mappedTitleStart
+               : state.Context.AddMultilineTitle(builder.Text.Slice(relTitleStart, parsedTitleLen));
+            titleLength = parsedTitleLen;
+            i = titleEnd;
+            CharClassifier.SkipSpacesAndTabs(builder.Text, ref i);
+         }
+
+         if (i < builder.Length && builder.Text[i] is not ('\r' or '\n'))
+         {
+            return -1;
+         }
+
+         var normalizedLabel = LinkUtils.NormalizeLabel(builder.Text.Slice(1, labelEndIndex - 1));
+         if (normalizedLabel.Length == 0)
+         {
+            return -1;
+         }
+
+         var endOffset = builder.MapToGlobalOffset(i);
+         var currentLineEnd = state.GlobalOffset + state.RawLine.Length;
+
+         var node = MarkdownNode.Create(
+            NodeType.LinkReferenceDefinition,
+            new TextSpan(urlStart, urlLength));
+         node.TitleSpanStart = titleStart;
+         node.TitleSpanLength = titleLength;
+         node.DefinitionEndOffset = endOffset > currentLineEnd ? endOffset : 0;
+
+         var nodeIndex = arena.Add(in node);
+         state.Context.ReferenceDefinitions.TryAdd(normalizedLabel, nodeIndex);
+         state.ConsumeRest();
+         return nodeIndex;
+      }
+      finally
+      {
+         builder.Dispose();
+      }
+   }
+
+   private static bool TryScanTitleEndInContainer<TData>(
+      scoped ref FragmentTextBuilder builder,
+      int titleOpenIdx,
+      ref int rawPos,
+      MarkdownContext<TData> context,
+      ReadOnlySpan<char> fullText,
+      scoped in OpenBlockStack openBlocks,
+      int containerCount,
+      ReadOnlySpan<MarkdownNode> nodes)
+   {
+      var open = builder.Text[titleOpenIdx];
+      var close = open == '(' ? ')' : open;
+      var scan = titleOpenIdx + 1;
+
+      while (true)
+      {
+         var text = builder.Text;
+         while (scan < text.Length)
+         {
+            var c = text[scan];
+            if (c == '\\' && scan + 1 < text.Length && CharClassifier.IsAsciiPunctuation(text[scan + 1]))
+            {
+               scan += 2;
+               continue;
+            }
+
+            if (open == '(' && c == '(')
+            {
+               return false;
+            }
+
+            if (c == close)
+            {
+               return true;
+            }
+
+            scan++;
+         }
+
+         if (!TryAppendNextContainerLine(ref builder, ref rawPos, context, fullText, in openBlocks, containerCount, nodes, allowLazy: false))
+         {
+            return false;
+         }
+      }
+   }
+
+   private static bool TryAppendNextContainerLine<TData>(
+      scoped ref FragmentTextBuilder builder,
+      ref int rawPos,
+      MarkdownContext<TData> context,
+      ReadOnlySpan<char> fullText,
+      scoped in OpenBlockStack openBlocks,
+      int containerCount,
+      ReadOnlySpan<MarkdownNode> nodes,
+      bool allowLazy)
+   {
+      if (rawPos >= fullText.Length)
+      {
          return false;
       }
 
-      if (state.IsBlank)
+      if (fullText[rawPos] == '\r')
+      {
+         rawPos++;
+         if (rawPos < fullText.Length && fullText[rawPos] == '\n')
+         {
+            rawPos++;
+         }
+      }
+      else if (fullText[rawPos] == '\n')
+      {
+         rawPos++;
+      }
+      else
+      {
          return false;
+      }
 
-      if (node.TitleSpanStart != -1 && node.TitleSpanLength >= 0)
+      var lineStart = rawPos;
+      var lineEnd = lineStart;
+      while (lineEnd < fullText.Length && fullText[lineEnd] is not ('\r' or '\n'))
+      {
+         lineEnd++;
+      }
+
+      rawPos = lineEnd;
+      var probe = new LineState<TData>(context, fullText, fullText[lineStart..lineEnd], lineStart);
+      if (!TryContinueContainers(ref probe, in openBlocks, containerCount, nodes, allowLazy))
+      {
          return false;
+      }
 
-      return ContinueParsing(ref node, ref state);
+      if (IsInterruptingLineForDefinition(in probe))
+      {
+         return false;
+      }
+
+      builder.AppendFragment(fullText, probe.GlobalOffset, probe.RawLine.Length, probe.VirtualSpaces);
+      return true;
    }
 
-   private static bool TryParseMultilineDefinition<TData>(
+   private static bool TryContinueContainers<TData>(
+      scoped ref LineState<TData> probe,
+      scoped in OpenBlockStack openBlocks,
+      int containerCount,
+      ReadOnlySpan<MarkdownNode> nodes,
+      bool allowLazy)
+   {
+      if (probe.IsBlank)
+      {
+         return false;
+      }
+
+      for (var level = 1; level < containerCount; level++)
+      {
+         var nodeIdx = openBlocks[level];
+         ref readonly var node = ref nodes[nodeIdx];
+
+         switch (node.Type)
+         {
+            case NodeType.BlockQuote:
+               if (probe.LeadingSpaces < 4 && probe.FirstChar == '>')
+               {
+                  probe.Slice(probe.FirstNonSpaceIndex + 1);
+                  if (!probe.RawLine.IsEmpty && probe.RawLine[0] is ' ' or '\t')
+                  {
+                     probe.SliceIndentation(1);
+                  }
+
+                  if (probe.IsBlank)
+                  {
+                     return false;
+                  }
+               }
+               else
+               {
+                  return allowLazy && !probe.IsBlank;
+               }
+               break;
+
+            case NodeType.List:
+               if (probe.LeadingSpaces == 0)
+               {
+                  return allowLazy && !probe.IsBlank;
+               }
+               break;
+
+            case NodeType.ListItem:
+               if (probe.LeadingSpaces < node.ListIndent)
+               {
+                  return allowLazy && !probe.IsBlank;
+               }
+
+               probe.SliceIndentation(node.ListIndent);
+               if (probe.IsBlank)
+               {
+                  return false;
+               }
+               break;
+
+            case NodeType.FootnoteDefinition:
+               if (probe.LeadingSpaces < 4)
+               {
+                  return allowLazy && !probe.IsBlank;
+               }
+
+               probe.SliceIndentation(4);
+               if (probe.IsBlank)
+               {
+                  return false;
+               }
+               break;
+
+            case NodeType.CustomContainer:
+               if (!probe.IsBlank && probe.LeadingSpaces < 4 && probe.FirstChar == ':')
+               {
+                  var rawLine = probe.RawLine;
+                  var i = probe.FirstNonSpaceIndex;
+                  var count = 0;
+                  while (i < rawLine.Length && rawLine[i] == ':')
+                  {
+                     count++;
+                     i++;
+                  }
+
+                  if (count >= node.ContainerFenceCount)
+                  {
+                     var isClosing = true;
+                     for (; i < rawLine.Length; i++)
+                     {
+                        if (rawLine[i] is not (' ' or '\t'))
+                        {
+                           isClosing = false;
+                           break;
+                        }
+                     }
+
+                     if (isClosing)
+                     {
+                        return false;
+                     }
+                  }
+               }
+               break;
+
+            default:
+               return false;
+         }
+      }
+
+      return !probe.IsBlank;
+   }
+
+   private static bool TryParseDefinition<TData>(
       ref LineState<TData> state,
-      int start,
+      int startInLine,
       out MarkdownNode node,
       out string normalizedLabel)
    {
       node = default;
       normalizedLabel = string.Empty;
 
-      var definitionStart = state.GlobalOffset + start;
+      var definitionStart = state.GlobalOffset + startInLine;
       var full = state.FullText[definitionStart..];
-      
-      if (full.Length == 0 || full[0] != '[')
+
+      if (!LinkScanUtils.TryParseLabel(full, 0, out var labelEndIndex))
       {
          return false;
       }
 
-      if (!TryParseMultilineLabel(full, out var labelEndIndex))
+      if (HasInterruptingContinuationLine(state.Context, state.FullText, definitionStart, 0, labelEndIndex))
       {
          return false;
       }
@@ -145,73 +502,66 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
       }
 
       i++;
-      SkipSpacesAndTabs(full, ref i);
+      CharClassifier.SkipSpacesAndTabs(full, ref i);
 
       if (i < full.Length && full[i] is '\r' or '\n')
       {
-         SkipLineEndingAndIndent(full, ref i);
+         var lineBreakPos = i;
+         LinkScanUtils.SkipLineEndingAndIndent(full, ref i);
+         if (IsLineAfterBreakInterrupting(state.Context, state.FullText, definitionStart + lineBreakPos))
+         {
+            return false;
+         }
       }
 
-      if (!TryParseDestination(full, i, out var urlEnd))
+      if (!LinkScanUtils.TryParseDestination(full, i, out var urlEnd, out var relUrlStart, out var urlLength))
       {
          return false;
       }
 
-      var urlStart = definitionStart + i;
-      var urlLength = urlEnd - i;
-      if (full[i] == '<')
-      {
-         urlStart++;
-         urlLength -= 2;
-      }
-
+      var urlStart = definitionStart + relUrlStart;
       i = urlEnd;
-      var skippedTitleSeparator = SkipSpacesAndTabs(full, ref i);
 
-      if (i < full.Length && full[i] is '\r' or '\n')
-      {
-         var titleLineStart = i;
-         SkipLineEndingAndIndent(full, ref titleLineStart);
-
-         if (titleLineStart < full.Length && full[titleLineStart] is '"' or '\'' or '(')
-         {
-            if (TryParseTitle(full, titleLineStart, out var continuationTitleEnd, out var continuationTitleClosed)
-                && continuationTitleClosed
-                && !ContainsBlankLine(full[titleLineStart..continuationTitleEnd]))
-            {
-               var afterTitle = continuationTitleEnd;
-               SkipSpacesAndTabs(full, ref afterTitle);
-               
-               if (afterTitle >= full.Length || full[afterTitle] is '\r' or '\n')
-               {
-                  skippedTitleSeparator = true;
-                  i = titleLineStart;
-               }
-            }
-         }
-      }
-
+      var skippedTitleSeparator = CharClassifier.SkipSpacesAndTabs(full, ref i);
       var titleStart = -1;
       var titleLength = 0;
 
-      if (skippedTitleSeparator && i < full.Length 
-            && full[i] is '"' or '\'' or '(')
+      if (i < full.Length && full[i] is '\r' or '\n')
       {
-         if (!TryParseTitle(full, i, out var titleEnd, out var titleClosed) || !titleClosed)
+         // Optional title on the following line is only accepted if valid, non-interrupting, AND followed only by spaces/tabs to EOL.
+         var titleBreakPos = i;
+         var titleLineStart = i;
+         LinkScanUtils.SkipLineEndingAndIndent(full, ref titleLineStart);
+
+         if (titleLineStart < full.Length
+             && full[titleLineStart] is '"' or '\'' or '('
+             && !IsLineAfterBreakInterrupting(state.Context, state.FullText, definitionStart + titleBreakPos)
+             && LinkScanUtils.TryParseTitle(full, titleLineStart, out var nextLineTitleEnd, out var relTitleStart, out var nextTitleLen)
+             && !HasInterruptingContinuationLine(state.Context, state.FullText, definitionStart, titleLineStart, nextLineTitleEnd))
+         {
+            var afterTitle = nextLineTitleEnd;
+            CharClassifier.SkipSpacesAndTabs(full, ref afterTitle);
+
+            if (afterTitle >= full.Length || full[afterTitle] is '\r' or '\n')
+            {
+               titleStart = definitionStart + relTitleStart;
+               titleLength = nextTitleLen;
+               i = afterTitle;
+            }
+         }
+      }
+      else if (skippedTitleSeparator && i < full.Length && full[i] is '"' or '\'' or '(')
+      {
+         if (!LinkScanUtils.TryParseTitle(full, i, out var titleEnd, out var relTitleStart, out var parsedTitleLen)
+             || HasInterruptingContinuationLine(state.Context, state.FullText, definitionStart, i, titleEnd))
          {
             return false;
          }
 
-         if (ContainsBlankLine(full[i..titleEnd]))
-         {
-            return false;
-         }
-
-         titleStart = definitionStart + i + 1;
-         titleLength = titleEnd - i - 2;
+         titleStart = definitionStart + relTitleStart;
+         titleLength = parsedTitleLen;
          i = titleEnd;
-         
-         SkipSpacesAndTabs(full, ref i);
+         CharClassifier.SkipSpacesAndTabs(full, ref i);
       }
 
       if (i < full.Length && full[i] is not ('\r' or '\n'))
@@ -219,461 +569,244 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
          return false;
       }
 
-      var label = state.FullText.Slice(definitionStart + 1, labelEndIndex - 1);
-      normalizedLabel = LinkUtils.NormalizeLabel(label);
+      var labelSpan = state.FullText.Slice(definitionStart + 1, labelEndIndex - 1);
+      normalizedLabel = LinkUtils.NormalizeLabel(labelSpan);
       if (normalizedLabel.Length == 0)
       {
          return false;
       }
 
-      node = new MarkdownNode
+      if (titleStart >= 0 && titleLength > 0)
       {
-         Type = NodeType.LinkReferenceDefinition,
-         TextSpan = new TextSpan(urlStart, urlLength),
-         TitleSpanStart = titleStart,
-         TitleSpanLength = titleLength,
-         FirstChildIndex = -1,
-         LastChildIndex = definitionStart + i,
-         NextSiblingIndex = -1
-      };
+         var rawTitle = state.FullText.Slice(titleStart, titleLength);
+         if (rawTitle.IndexOf('\r') != -1)
+         {
+            titleStart = AddNormalizedTitle(state.Context, rawTitle, out titleLength);
+         }
+      }
+
+      var endOffset = definitionStart + i;
+      var currentLineEnd = state.GlobalOffset + state.RawLine.Length;
+
+      node = MarkdownNode.Create(
+         NodeType.LinkReferenceDefinition,
+         new TextSpan(urlStart, urlLength));
+      node.TitleSpanStart = titleStart;
+      node.TitleSpanLength = titleLength;
+      node.DefinitionEndOffset = endOffset > currentLineEnd ? endOffset : 0;
 
       return true;
    }
 
-   private static bool ContinueParsing<TData>(ref MarkdownNode node, ref LineState<TData> state)
+   private static bool HasInterruptingContinuationLine<TData>(
+      MarkdownContext<TData> context,
+      ReadOnlySpan<char> fullText,
+      int baseOffset,
+      int relStart,
+      int relEnd)
    {
-      var line = state.RawLine;
-      var i = 0;
-
-      if (node.TitleSpanStart != -1 
-          && node.TitleSpanLength < 0)
+      var slice = fullText.Slice(baseOffset + relStart, relEnd - relStart);
+      if (slice.IndexOfAny('\r', '\n') == -1)
       {
-         var closeMarker = (char)(-node.TitleSpanLength);
-         
-         if (TryContinueTitle(line, i, closeMarker, out var titleEnd, out var isClosed))
-         {
-            if (isClosed)
-            {
-               node.TitleSpanLength = (state.GlobalOffset + titleEnd - 1) - node.TitleSpanStart;
-               i = titleEnd;
-               
-               while (i < line.Length && (line[i] == ' ' || line[i] == '\t')) 
-                  i++;
-               
-               if (i < line.Length)
-               {
-                  node.TitleSpanStart = -1;
-                  node.TitleSpanLength = 0;
-                  
-                  return false;
-               }
-               
-               state.Slice(i);
-               return false;
-            }
-
-            state.ConsumeRest();
-            return true;
-         }
-         
          return false;
       }
 
-      i = state.FirstNonSpaceIndex;
-      if (i == -1) i = line.Length;
-
-      if (node.TextSpan is { Length: 0, Start: 0 })
+      var pos = baseOffset + relStart;
+      var limit = baseOffset + relEnd;
+      while (pos < limit)
       {
-         if (i >= line.Length)
-            return true;
-
-         if (TryParseDestination(line, i, out var urlEnd))
+         var c = fullText[pos];
+         if (c is '\r' or '\n')
          {
-            var urlStart = state.GlobalOffset + i;
-            var urlLen = urlEnd - i;
-            
-            if (line[i] == '<')
+            if (IsLineAfterBreakInterrupting(context, fullText, pos))
             {
-               urlStart++;
-               urlLen -= 2;
+               return true;
             }
-            
-            node.TextSpan = new TextSpan(urlStart, urlLen);
-            i = urlEnd;
-            
-            while (i < line.Length && (line[i] == ' ' || line[i] == '\t')) 
-               i++;
-            
-            if (i < line.Length)
+
+            if (c == '\r' && pos + 1 < limit && fullText[pos + 1] == '\n')
             {
-               if (TryParseTitle(line, i, out var tEnd, out var isClosed))
-               {
-                  node.TitleSpanStart = state.GlobalOffset + i + 1;
-                  
-                  if (isClosed)
-                  {
-                     node.TitleSpanLength = tEnd - i - 2;
-                     i = tEnd;
-                     
-                     while (i < line.Length && (line[i] == ' ' || line[i] == '\t')) 
-                        i++;
-                     
-                     if (i < line.Length)
-                     {
-                        node.TitleSpanStart = -1;
-                        node.TitleSpanLength = 0;
-                        state.Slice(urlEnd);
-                        
-                        return false; 
-                     }
-                     
-                     state.Slice(i);
-                     return false;
-                  }
-
-                  var openMarker = line[i];
-                  var closeMarker = openMarker == '(' ? ')' : openMarker;
-                  
-                  node.TitleSpanLength = -closeMarker;
-                  state.ConsumeRest();
-                  
-                  return true;
-               }
-
-               state.Slice(urlEnd);
-               return false;
+               pos += 2;
+               continue;
             }
-            
-            state.Slice(i);
-            return true;
          }
-         
+
+         pos++;
+      }
+
+      return false;
+   }
+
+   private static bool IsLineAfterBreakInterrupting<TData>(
+      MarkdownContext<TData> context,
+      ReadOnlySpan<char> fullText,
+      int lineBreakPos)
+   {
+      var nextStart = lineBreakPos;
+      if (nextStart >= fullText.Length)
+      {
          return false;
       }
 
-      if (node.TextSpan.Length > 0 || node.TextSpan.Start > 0)
+      if (fullText[nextStart] == '\r')
       {
-         if (i >= line.Length) return true;
-
-         if (TryParseTitle(line, i, out var tEnd, out var isClosed))
+         nextStart++;
+         if (nextStart < fullText.Length && fullText[nextStart] == '\n')
          {
-            node.TitleSpanStart = state.GlobalOffset + i + 1;
-            
-            if (isClosed)
+            nextStart++;
+         }
+      }
+      else if (fullText[nextStart] == '\n')
+      {
+         nextStart++;
+      }
+      else
+      {
+         return false;
+      }
+
+      if (nextStart >= fullText.Length)
+      {
+         return false;
+      }
+
+      var nextEnd = nextStart;
+      while (nextEnd < fullText.Length && fullText[nextEnd] is not ('\r' or '\n'))
+      {
+         nextEnd++;
+      }
+
+      var probe = new LineState<TData>(context, fullText, fullText[nextStart..nextEnd], nextStart);
+      return IsInterruptingLineForDefinition(in probe);
+   }
+
+   private static bool IsInterruptingLineForDefinition<TData>(in LineState<TData> line)
+   {
+      if (line.IsBlank)
+      {
+         return true;
+      }
+
+      if (line.LeadingSpaces >= 4)
+      {
+         return false;
+      }
+
+      var c = line.FirstChar;
+
+      // Setext heading underline (=== or --- with optional trailing spaces/tabs)
+      if (c is '=' or '-')
+      {
+         var raw = line.RawLine;
+         var i = line.FirstNonSpaceIndex;
+         while (i < raw.Length && raw[i] == c) i++;
+         while (i < raw.Length && raw[i] is ' ' or '\t') i++;
+         if (i == raw.Length)
+         {
+            return true;
+         }
+      }
+
+      if (c == '>')
+      {
+         return true;
+      }
+
+      if (c == '#' && HeaderParser.IsAtxHeaderStart(in line))
+      {
+         return true;
+      }
+
+      if (c is '`' or '~' && CodeBlockParser.IsFenceStart(in line))
+      {
+         return true;
+      }
+
+      if (c is '*' or '-' or '_' && ThematicBreakParser.IsThematicBreak(in line))
+      {
+         return true;
+      }
+
+      if (c == '<' && HtmlParser.IsInterruptingBlockStart(in line))
+      {
+         return true;
+      }
+
+      if (c is '*' or '-' or '+' || char.IsAsciiDigit(c))
+      {
+         var copy = line;
+         if (ListUtils.IsListMarker(ref copy, out _, out var markerEnd, out var orderedNumber)
+             && (orderedNumber == -1 || orderedNumber == 1)
+             && !CharClassifier.IsBlankSpan(copy.RawLine[markerEnd..]))
+         {
+            return true;
+         }
+      }
+
+      var options = line.Context.ParserOptions;
+      if (options is not null)
+      {
+         if (c == ':' && options.EnableCustomContainers && CustomContainerParser.IsContainerStart(in line))
+         {
+            return true;
+         }
+
+         if (c == '$' && options.EnableMathematics && MathBlockParser.IsMathBlockStart(in line))
+         {
+            return true;
+         }
+
+         if (c == '[' && options.EnableFootnotes && FootnoteDefinitionParser.IsFootnoteDefinitionStart(in line))
+         {
+            return true;
+         }
+
+         if (c == '{' && options.EnableVariables && VariableBlockParser.IsVariableBlockStart(in line))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static int AddNormalizedTitle<TData>(
+      MarkdownContext<TData> context,
+      ReadOnlySpan<char> rawTitle,
+      out int normalizedLength)
+   {
+      char[]? rented = null;
+      Span<char> buffer = rawTitle.Length <= 256
+         ? stackalloc char[rawTitle.Length]
+         : (rented = ArrayPool<char>.Shared.Rent(rawTitle.Length));
+      try
+      {
+         var pos = 0;
+         for (var i = 0; i < rawTitle.Length; i++)
+         {
+            var c = rawTitle[i];
+            if (c == '\r')
             {
-               node.TitleSpanLength = tEnd - i - 2;
-               i = tEnd;
-               
-               while (i < line.Length && (line[i] == ' ' || line[i] == '\t')) 
-                  i++;
-               
-               if (i < line.Length)
+               if (i + 1 < rawTitle.Length && rawTitle[i + 1] == '\n')
                {
-                  node.TitleSpanStart = -1;
-                  node.TitleSpanLength = 0;
-                  
-                  return false;
+                  i++;
                }
-               
-               state.Slice(i);
+               buffer[pos++] = '\n';
             }
             else
             {
-               var openMarker = line[i];
-               var closeMarker = openMarker == '(' ? ')' : openMarker;
-               
-               node.TitleSpanLength = -closeMarker;
-               state.ConsumeRest();
-               
-               return true;
-            }
-         }
-      }
-
-      return false;
-   }
-
-   private static bool TryParseLabel(ReadOnlySpan<char> line, int start, out int endIndex)
-   {
-      endIndex = -1;
-      if (start >= line.Length || line[start] != '[') 
-         return false;
-      
-      var foundContent = false;
-      
-      for (var i = start + 1; i < line.Length; i++)
-      {
-         var c = line[i];
-         
-         if (c == '\\')
-         {
-            if (i + 1 < line.Length
-                && LinkUtils.IsAsciiPunctuation(line[i + 1]))
-            {
-               i++; foundContent = true; 
-               continue;
-            }
-         }
-         
-         if (c == '[') 
-            return false;
-         
-         if (c == ']')
-         {
-            if (!foundContent) 
-               return false;
-            
-            if (i - start > 1000) 
-               return false;
-            
-            endIndex = i;
-            return true;
-         }
-         
-         if (!char.IsWhiteSpace(c)) 
-            foundContent = true;
-      }
-      
-      return false;
-   }
-
-   private static bool TryParseMultilineLabel(ReadOnlySpan<char> text, out int endIndex)
-   {
-      endIndex = -1;
-      if (text.Length == 0 || text[0] != '[')
-      {
-         return false;
-      }
-
-      var foundContent = false;
-
-      for (var i = 1; i < text.Length; i++)
-      {
-         var c = text[i];
-
-         if (c == '\\')
-         {
-            if (i + 1 < text.Length
-                && LinkUtils.IsAsciiPunctuation(text[i + 1]))
-            {
-               i++;
-               foundContent = true;
-               continue;
+               buffer[pos++] = c;
             }
          }
 
-         if (c == '[')
-            return false;
-
-         if (c == ']')
-         {
-            if (!foundContent)
-               return false;
-
-            if (i > 1000)
-               return false;
-
-            endIndex = i;
-            return true;
-         }
-
-         if (!char.IsWhiteSpace(c))
-            foundContent = true;
+         normalizedLength = pos;
+         return context.AddMultilineTitle(buffer[..pos]);
       }
-
-      return false;
-   }
-
-   private static bool SkipSpacesAndTabs(ReadOnlySpan<char> text, ref int index)
-   {
-      var start = index;
-      while (index < text.Length && text[index] is ' ' or '\t')
+      finally
       {
-         index++;
-      }
-
-      return index > start;
-   }
-
-   private static void SkipLineEndingAndIndent(ReadOnlySpan<char> text, ref int index)
-   {
-      if (index < text.Length && text[index] == '\r')
-      {
-         index++;
-         if (index < text.Length && text[index] == '\n')
+         if (rented is not null)
          {
-            index++;
+            ArrayPool<char>.Shared.Return(rented);
          }
       }
-      else if (index < text.Length && text[index] == '\n')
-      {
-         index++;
-      }
-
-      while (index < text.Length && text[index] is ' ' or '\t')
-      {
-         index++;
-      }
-   }
-
-   private static bool ContainsBlankLine(ReadOnlySpan<char> text)
-   {
-      var lineHasContent = true;
-      for (var i = 0; i < text.Length; i++)
-      {
-         var c = text[i];
-         if (c is '\r' or '\n')
-         {
-            if (!lineHasContent)
-            {
-               return true;
-            }
-
-            lineHasContent = false;
-            if (c == '\r' && i + 1 < text.Length 
-               && text[i + 1] == '\n')
-            {
-               i++;
-            }
-         }
-         else if (c is not (' ' or '\t'))
-         {
-            lineHasContent = true;
-         }
-      }
-
-      return false;
-   }
-
-   private static bool TryParseDestination(ReadOnlySpan<char> line, int start, out int endIndex)
-   {
-      endIndex = -1;
-      
-      if (start >= line.Length) return false;
-      
-      if (line[start] == '<')
-      {
-         for (var e = start + 1; e < line.Length; e++)
-         {
-            var c = line[e];
-            
-            if (c == '\\' && e + 1 < line.Length 
-               && LinkUtils.IsAsciiPunctuation(line[e + 1]))
-            {
-               e++; 
-               continue;
-            }
-            
-            if (c is '<' or '\n' or '\r') 
-               return false;
-            
-            if (c == '>')
-            {
-               endIndex = e + 1; 
-               return true;
-            }
-         }
-         return false;
-      }
-
-      var parenDepth = 0;
-      var i = start;
-      
-      while (i < line.Length)
-      {
-         var c = line[i];
-         if (c == '\\' && i + 1 < line.Length
-            && LinkUtils.IsAsciiPunctuation(line[i + 1]))
-         {
-            i += 2;
-            continue;
-         }
-         
-         if (char.IsWhiteSpace(c)) break;
-         if (c == '(') parenDepth++;
-         else if (c == ')')
-         {
-            if (parenDepth == 0) break; 
-            parenDepth--;
-         }
-         
-         i++;
-      }
-      
-      if (i == start || parenDepth != 0) 
-         return false;
-      
-      endIndex = i;
-      return true;
-   }
-
-   private static bool TryParseTitle(ReadOnlySpan<char> line, int start, out int endIndex, out bool isClosed)
-   {
-      endIndex = -1;
-      isClosed = false;
-      
-      if (start >= line.Length) 
-         return false;
-      
-      var open = line[start];
-      if (open != '"' && open != '\'' && open != '(') 
-         return false;
-      
-      var close = open == '(' ? ')' : open;
-      
-      for (var i = start + 1; i < line.Length; i++)
-      {
-         var c = line[i];
-         
-         if (c == '\\' && i + 1 < line.Length
-            && LinkUtils.IsAsciiPunctuation(line[i + 1]))
-         {
-            i++; 
-            continue;
-         }
-
-         if (c == close)
-         {
-            endIndex = i + 1; 
-            isClosed = true; 
-            return true;
-         }
-      }
-      
-      endIndex = line.Length;
-      isClosed = false;
-      
-      return true;
-   }
-
-   private static bool TryContinueTitle(ReadOnlySpan<char> line, int start, char closeMarker, out int endIndex, out bool isClosed)
-   {
-      endIndex = -1;
-      isClosed = false;
-      
-      for (var i = start; i < line.Length; i++)
-      {
-         var c = line[i];
-
-         if (c == '\\' && i + 1 < line.Length
-            && LinkUtils.IsAsciiPunctuation(line[i + 1]))
-         {
-            i++; 
-            continue;
-         }
-
-         if (c == closeMarker)
-         {
-            endIndex = i + 1; 
-            isClosed = true; 
-            
-            return true;
-         }
-      }
-      
-      endIndex = line.Length;
-      isClosed = false;
-      
-      return true;
    }
 }

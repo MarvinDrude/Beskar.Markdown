@@ -734,7 +734,7 @@ public sealed class VariableHtmlTests
       var result = BeMarkdown.ParseContextual(markdown.AsSpan(), options, variables);
 
       await Assert.That(result.Context.FrontMatter["title"]).IsEqualTo("Frontmatter Title");
-      await Assert.That(result.Html).Contains("<h1 id=\"section\">Dynamic Header</h1>");
+      await Assert.That(result.Html).Contains("<h1 id=\"dynamic-header\">Dynamic Header</h1>");
       await Assert.That(result.Html).Contains("<p>Welcome Alice!</p>");
    }
 

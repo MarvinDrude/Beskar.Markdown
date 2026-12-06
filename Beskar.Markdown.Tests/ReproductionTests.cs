@@ -36,10 +36,10 @@ public sealed class ReproductionTests
    }
 
    [Test]
-   public Task HardLineBreakWithTab()
+   public Task SoftLineBreakWithTrailingTab()
    {
       const string markdown = "foo\t\nbaz";
-      const string expectedHtml = "<p>foo<br />\nbaz</p>\n";
+      const string expectedHtml = "<p>foo\nbaz</p>\n";
 
       var renderOptions = RenderOptions.HtmlDefault;
       return MarkdownAssert.RendersHtml(markdown, expectedHtml, renderOptions: renderOptions);
@@ -846,8 +846,8 @@ public sealed class ReproductionTests
    [Test]
    public Task Emphasisandstrongemphasis_353()
    {
-      const string markdown = "* a *\n";
-      const string expectedHtml = "<p>* a *</p>\n";
+      const string markdown = "*\u00a0a\u00a0*\n";
+      const string expectedHtml = "<p>*\u00a0a\u00a0*</p>\n";
 
       var renderOptions = RenderOptions.HtmlDefault;
       return MarkdownAssert.RendersHtml(markdown, expectedHtml, renderOptions: renderOptions);

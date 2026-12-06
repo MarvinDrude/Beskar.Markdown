@@ -20,6 +20,13 @@ public sealed class HtmlTableRenderer : INodeRenderer
    {
       writer.Write("<table>");
       current.RenderChildren(context, rawText, nodes, ref writer, options);
-      writer.Write("</table>");
+      if (options.AddBlockNewLines)
+      {
+         writer.WriteLine("</table>");
+      }
+      else
+      {
+         writer.Write("</table>");
+      }
    }
 }

@@ -1,152 +1,210 @@
 using Beskar.Markdown.Parsing.Interfaces;
 using Beskar.Markdown.Parsing.Models;
 using Beskar.Markdown.Parsing.Utils;
-using Beskar.Memory.Buffers;
-using Beskar.Memory.Writers;
-using Beskar.Markdown.Extensions;
 
 namespace Beskar.Markdown.Parsing.Blocks;
 
 public sealed class TableParser : IBlockParser
 {
-    public int Priority => 100;
-    public int SupportedTypeValue => (int)NodeType.Table;
+   public int Priority => 100;
+   public int SupportedTypeValue => (int)NodeType.Table;
 
-    public int TryMatch<TData>(ref LineState<TData> state, int parentIndex, ref BufferWriter<MarkdownNode> writer)
-    {
-        // tables are started via TryMatchTableDelimiter in MarkdownParser
-        return -1;
-    }
+   public int TryMatch<TData>(
+      ref LineState<TData> state,
+      in BlockMatchContext matchContext,
+      ref MarkdownNodeArena arena)
+   {
+      // Tables are initiated via TryConvertParagraphToTable when a delimiter row follows a header line.
+      return -1;
+   }
 
-    public bool CanContinue<TData>(ref MarkdownNode node, ref LineState<TData> state, 
-        ref BufferWriter<MarkdownNode> writer)
-    {
-        if (state.IsBlank) return false;
+   public bool CanContinue<TData>(
+      int nodeIndex,
+      ref LineState<TData> state,
+      ref MarkdownNodeArena arena)
+   {
+      if (state.IsBlank)
+      {
+         return false;
+      }
 
-        if (state.LeadingSpaces < 4)
-        {
-            var c = state.FirstChar;
-            if (c is '>' or '#' or '`' or '~') 
-                return false;
-            
-            if (c is '*' or '-' or '_')
-            {
-                var count = 0;
-                var line = state.RawLine[state.FirstNonSpaceIndex..];
-                
-                for (var i = 0; i < line.Length; i++)
-                {
-                    if (line[i] == c) count++;
-                    else if (line[i] != ' ' && line[i] != '\t')
-                    {
-                        count = 0;
-                        break;
-                    }
-                }
+      if (IsInterruptingBlockStart(ref state))
+      {
+         return false;
+      }
 
-                if (count >= 3) return false;
-            }
+      ref readonly var tableSnapshot = ref arena.GetReadOnlyRef(nodeIndex);
+      var bodyIndex = tableSnapshot.LastChildIndex;
+      if (bodyIndex == -1 || arena.GetReadOnlyRef(bodyIndex).Type != NodeType.TableBody)
+      {
+         return false;
+      }
 
-            if (c is '*' or '-' or '+')
-            {
-                var nextIndex = state.FirstNonSpaceIndex + 1;
-                if (nextIndex == state.RawLine.Length 
-                    || state.RawLine[nextIndex] == ' ' 
-                    || state.RawLine[nextIndex] == '\t')
-                    return false;
-            }
+      var columnCount = tableSnapshot.TableColumnCount;
+      var maxCells = Math.Max(16_384, state.FullText.Length * 4);
+      if (state.Context.TotalTableCells + columnCount > maxCells)
+      {
+         return false;
+      }
 
-            if (char.IsAsciiDigit(c))
-            {
-                var i = state.FirstNonSpaceIndex;
-                var digitCount = 0;
-                
-                while (i < state.RawLine.Length 
-                    && char.IsAsciiDigit(state.RawLine[i]))
-                {
-                    i++;
-                    digitCount++;
-                }
+      state.Context.TotalTableCells += columnCount;
+      var alignments = tableSnapshot.TableAlignments;
 
-                if (digitCount is > 0 and <= 9
-                    && i < state.RawLine.Length
-                    && (state.RawLine[i] == '.' || state.RawLine[i] == ')'))
-                {
-                    i++;
-                    
-                    if (i == state.RawLine.Length 
-                        || state.RawLine[i] == ' ' 
-                        || state.RawLine[i] == '\t')
-                        return false;
-                }
-            }
-        }
+      var rowIndex = arena.AddChild(bodyIndex, NodeType.TableRow);
 
-        if (node.LastChildIndex == -1) return false;
+      TableUtils.ParseRow(
+         state.RawLine,
+         columnCount,
+         alignments,
+         rowIndex,
+         ref arena,
+         state.GlobalOffset,
+         isHeader: false);
 
-        var bodyIndex = node.LastChildIndex;
-        ref var body = ref writer.GetReference(bodyIndex);
-        
-        if (body.Type != NodeType.TableBody) 
-            return false; // sanity check
+      state.ConsumeRest();
+      return true;
+   }
 
-        var rowIndex = writer.WrittenSpan.Length;
-        writer.Add(new MarkdownNode
-        {
-            Type = NodeType.TableRow,
-            FirstChildIndex = -1,
-            LastChildIndex = -1,
-            NextSiblingIndex = -1
-        });
-        
-        LinkNodes(bodyIndex, rowIndex, ref writer);
+   internal static bool TryConvertParagraphToTable<TData>(
+      ref LineState<TData> state,
+      int paragraphIndex,
+      int parentIndex,
+      ref MarkdownNodeArena arena,
+      ReadOnlySpan<char> sourceText,
+      int maxTableColumns,
+      out int tableIndex)
+   {
+      tableIndex = -1;
+      if (state.IsBlank || state.LeadingSpaces >= 4)
+      {
+         return false;
+      }
 
-        var headerIndex = node.FirstChildIndex;
-        var headerRowIndex = writer.WrittenSpan[headerIndex].FirstChildIndex;
-        var firstCellIndex = writer.WrittenSpan[headerRowIndex].FirstChildIndex;
-        
-        var columnCount = 0;
-        var currentCellIdx = firstCellIndex;
-        
-        while (currentCellIdx != -1)
-        {
-            columnCount++;
-            currentCellIdx = writer.WrittenSpan[currentCellIdx].NextSiblingIndex;
-        }
+      var delimiterLine = state.RawLine[state.FirstNonSpaceIndex..];
+      if (!TableUtils.IsDelimiterRow(delimiterLine, out var columnCount) || columnCount > maxTableColumns)
+      {
+         return false;
+      }
 
-        long alignments = 0;
-        currentCellIdx = firstCellIndex;
-        
-        for (var i = 0; i < 32 && currentCellIdx != -1; i++)
-        {
-            long alignment = writer.WrittenSpan[currentCellIdx].TableCellAlignment;
-            alignments |= (alignment << (i * 2));
-            
-            currentCellIdx = writer.WrittenSpan[currentCellIdx].NextSiblingIndex;
-        }
+      var maxCells = Math.Max(16_384, sourceText.Length * 4);
+      if (state.Context.TotalTableCells + columnCount > maxCells)
+      {
+         return false;
+      }
 
-        TableUtils.ParseRow(state.RawLine, columnCount, alignments, rowIndex, 
-            ref writer, state.GlobalOffset, isHeader: false);
-        
-        state.ConsumeRest();
-        return true;
-    }
+      ref readonly var paraSnapshot = ref arena.GetReadOnlyRef(paragraphIndex);
+      if (paraSnapshot.LastChildIndex == -1)
+      {
+         return false;
+      }
 
-    private static void LinkNodes(int parentIndex, int childIndex, ref BufferWriter<MarkdownNode> writer)
-    {
-        ref var parent = ref writer.GetReference(parentIndex);
-        
-        if (parent.FirstChildIndex == -1)
-        {
-            parent.FirstChildIndex = childIndex;
-            parent.LastChildIndex = childIndex;
-            
-            return;
-        }
-        
-        ref var lastChild = ref writer.GetReference(parent.LastChildIndex);
-        
-        lastChild.NextSiblingIndex = childIndex;
-        parent.LastChildIndex = childIndex;
-    }
+      var lastChildIndex = paraSnapshot.LastChildIndex;
+      ref readonly var lastChild = ref arena.GetReadOnlyRef(lastChildIndex);
+      if (lastChild.Type != NodeType.Text)
+      {
+         return false;
+      }
+
+      var headerTextSpan = lastChild.TextSpan;
+      var headerLine = sourceText.Slice(headerTextSpan.Start, headerTextSpan.Length);
+      if (TableUtils.CountHeaderColumns(headerLine) != columnCount)
+      {
+         return false;
+      }
+
+      state.Context.TotalTableCells += columnCount;
+      var alignments = TableUtils.ParseAlignments(delimiterLine);
+
+      var prevChildIndex = -1;
+      var currentChild = paraSnapshot.FirstChildIndex;
+      while (currentChild != -1 && currentChild != lastChildIndex)
+      {
+         prevChildIndex = currentChild;
+         currentChild = arena.GetReadOnlyRef(currentChild).NextSiblingIndex;
+      }
+
+      if (prevChildIndex != -1)
+      {
+         arena.GetRef(prevChildIndex).NextSiblingIndex = -1;
+         arena.GetRef(paragraphIndex).LastChildIndex = prevChildIndex;
+
+         var tableNode = MarkdownNode.Create(NodeType.Table);
+         tableNode.TableColumnCount = columnCount;
+         tableNode.TableAlignments = alignments;
+         tableIndex = arena.AddChild(parentIndex, in tableNode);
+      }
+      else
+      {
+         ref var para = ref arena.GetRef(paragraphIndex);
+         para.Type = NodeType.Table;
+         para.FirstChildIndex = -1;
+         para.LastChildIndex = -1;
+         para.TableColumnCount = columnCount;
+         para.TableAlignments = alignments;
+         tableIndex = paragraphIndex;
+      }
+
+      var headerNodeIndex = arena.AddChild(tableIndex, NodeType.TableHeader);
+      var headerRowIndex = arena.AddChild(headerNodeIndex, NodeType.TableRow);
+
+      TableUtils.ParseRow(
+         headerLine,
+         columnCount,
+         alignments,
+         headerRowIndex,
+         ref arena,
+         headerTextSpan.Start,
+         isHeader: true);
+
+      arena.AddChild(tableIndex, NodeType.TableBody);
+
+      state.ConsumeRest();
+      return true;
+   }
+
+   private static bool IsInterruptingBlockStart<TData>(ref LineState<TData> state)
+   {
+      if (state.LeadingSpaces >= 4)
+      {
+         return false;
+      }
+
+      var c = state.FirstChar;
+      if (c == '>')
+      {
+         return true;
+      }
+
+      if (c == '#' && HeaderParser.IsAtxHeaderStart(in state))
+      {
+         return true;
+      }
+
+      if (c is '`' or '~' && CodeBlockParser.IsFenceStart(in state))
+      {
+         return true;
+      }
+
+      if (c is '*' or '-' or '_' && ThematicBreakParser.IsThematicBreak(in state))
+      {
+         return true;
+      }
+
+      if (c == '<' && HtmlParser.IsInterruptingBlockStart(in state))
+      {
+         return true;
+      }
+
+      if (c is '*' or '-' or '+' || char.IsAsciiDigit(c))
+      {
+         if (ListUtils.IsListMarker(ref state, out _, out var markerEnd, out var orderedNumber)
+             && (orderedNumber == -1 || orderedNumber == 1)
+             && !CharClassifier.IsBlankSpan(state.RawLine[markerEnd..]))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
 }

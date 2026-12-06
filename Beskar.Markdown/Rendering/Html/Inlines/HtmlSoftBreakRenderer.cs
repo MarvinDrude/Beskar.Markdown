@@ -17,6 +17,12 @@ public sealed class HtmlSoftBreakRenderer : INodeRenderer
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
+      if (options.SoftBreakAsHardBreak)
+      {
+         writer.Write("<br />\n");
+         return;
+      }
+
       writer.Write(options.PreserveSoftBreaks ? "\n" : " ");
    }
 }

@@ -19,6 +19,6 @@ public sealed class PlainAutolinkRenderer : INodeRenderer
       RenderOptions options)
    {
       var url = current.TextSpan.Slice(rawText);
-      writer.Write(url);
+      writer.WriteNullSafe(url);
    }
 }

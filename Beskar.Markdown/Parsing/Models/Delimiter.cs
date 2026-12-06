@@ -8,13 +8,11 @@ public struct Delimiter
    public char Marker;
 
    public int NodeIndex;
-   public int PreviousNodeIndex;
    public int Length;
+   public int OriginalLength;
+   public int InnerDepth;
 
    public bool CanOpen;
    public bool CanClose;
-
    public bool Active;
-
-   public ushort NestingLevel;
 }
