@@ -650,6 +650,19 @@ public sealed class RedBlockExtension : BaseBlockExtension
 }
 ```
 
+## Documentation
+
+- [Documentation Index](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/README.md)
+- [Rendering & Direct UTF-8](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/RenderingAndUtf8.md)
+- [Safety & Link Controls](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/SafetyAndLinks.md)
+- [Alerts & Custom Containers](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/AlertsAndContainers.md)
+- [Footnotes](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/Footnotes.md)
+- [Mathematics](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/Mathematics.md)
+- [Emphasis Extras & Autolinks](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/EmphasisAndAutolinks.md)
+- [Frontmatter & Sluggable Headers](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/FrontMatterAndHeaders.md)
+- [Template Variables](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/Variables.md)
+- [Code Block Intercept & Extensions](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/CodeBlocksAndExtensions.md)
+
 ## Benchmark Results
 
 Beskar.Markdown is designed to be fast and leaner than existing solutions.
