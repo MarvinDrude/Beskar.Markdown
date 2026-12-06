@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+   <PropertyGroup>
+      <OutputType>Exe</OutputType>
+      <PublishAot>true</PublishAot>
+      <InvariantGlobalization>false</InvariantGlobalization>
+      <OptimizationPreference>Speed</OptimizationPreference>
+      <IsPackable>false</IsPackable>
+   </PropertyGroup>
+
+   <ItemGroup>
+      <ProjectReference Include="..\Beskar.Markdown\Beskar.Markdown.csproj" />
+   </ItemGroup>
+
+</Project>
