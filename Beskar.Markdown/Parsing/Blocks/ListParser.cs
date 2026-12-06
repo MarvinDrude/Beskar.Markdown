@@ -17,14 +17,16 @@ public sealed class ListParser : IBlockParser
       in BlockMatchContext matchContext,
       ref MarkdownNodeArena arena)
    {
-      if (state.LeadingSpaces >= 4) return -1;
+      if (state.LeadingSpaces >= 4 || ThematicBreakParser.IsThematicBreak(in state))
+      {
+         return -1;
+      }
 
       if (!ListUtils.IsListMarker(ref state, out var listChar, out var markerEndIndex, out var orderedNumber))
       {
          return -1;
       }
 
-      var isClosingSiblingList = false;
       if (matchContext.ParentIndex != -1)
       {
          ref readonly var parent = ref arena.GetReadOnlyRef(matchContext.ParentIndex);
@@ -32,25 +34,19 @@ public sealed class ListParser : IBlockParser
          {
             return -1;
          }
-
-         if (matchContext.IsLazyContinuation
-             && parent.LastChildIndex != -1
-             && arena.GetReadOnlyRef(parent.LastChildIndex).Type == NodeType.List)
-         {
-            isClosingSiblingList = true;
-         }
       }
 
-      if (matchContext.IsInterruptingParagraph && !isClosingSiblingList)
+      if (matchContext.IsInterruptingParagraph)
       {
-         // CommonMark §5.3: An ordered list can interrupt a paragraph ONLY if start number is 1
-         if (orderedNumber != -1 && orderedNumber != 1)
+         // CommonMark §5.3: An empty list item can never interrupt a paragraph
+         if (CharClassifier.IsBlankSpan(state.RawLine[markerEndIndex..]))
          {
             return -1;
          }
 
-         // CommonMark §5.3: An empty list item cannot interrupt a paragraph
-         if (CharClassifier.IsBlankSpan(state.RawLine[markerEndIndex..]))
+         // CommonMark §5.3: An ordered list can interrupt a paragraph ONLY if start number is 1
+         // (except when directly closing a sibling list with a different delimiter, e.g. "1. foo\n2) bar").
+         if (orderedNumber != -1 && orderedNumber != 1 && !matchContext.IsClosingDirectSiblingList)
          {
             return -1;
          }

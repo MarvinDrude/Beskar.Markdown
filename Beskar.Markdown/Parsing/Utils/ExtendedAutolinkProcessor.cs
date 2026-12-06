@@ -41,16 +41,16 @@ internal static class ExtendedAutolinkProcessor
                   break;
                }
 
-               // Never merge across a trailing '\' or an escaped '&' node, otherwise
-               // WriteHtmlDecoded/WriteHtmlDecodedAndEncoded will double-unescape sequences like "\\-" or "\&amp;".
+               // Never merge across a trailing '\' or a backslash-escaped punctuation node (e.g. "\&amp;" or "\.foo@bar"),
+               // otherwise WriteHtmlDecoded will double-unescape or escaped prefixes will merge into email/URL autolinks.
                if (current.TextSpan.Length > 0)
                {
                   var lastChar = sourceText[currentEnd - 1];
                   if (lastChar == '\\'
-                      || (lastChar == '&'
-                          && current.TextSpan.Length == 1
+                      || (current.TextSpan.Length == 1
                           && current.TextSpan.Start > 0
-                          && sourceText[current.TextSpan.Start - 1] == '\\'))
+                          && sourceText[current.TextSpan.Start - 1] == '\\'
+                          && CharClassifier.IsAsciiPunctuation(lastChar)))
                   {
                      break;
                   }
@@ -73,50 +73,84 @@ internal static class ExtendedAutolinkProcessor
       }
    }
 
-   private static void ProcessContainer(int containerIndex, ReadOnlySpan<char> sourceText, ref MarkdownNodeArena arena)
+   private static void ProcessContainer(int rootContainerIndex, ReadOnlySpan<char> sourceText, ref MarkdownNodeArena arena)
    {
-      CoalesceContiguousTextNodes(containerIndex, sourceText, ref arena);
+      Span<int> inlineStack = stackalloc int[64];
+      int[]? rented = null;
+      var stack = inlineStack;
+      var top = 0;
 
-      var prevIdx = -1;
-      var childIdx = arena.GetReadOnlyRef(containerIndex).FirstChildIndex;
-
-      while (childIdx != -1)
+      try
       {
-         var childSnapshot = arena.GetReadOnlyRef(childIdx);
-         var nextSibling = childSnapshot.NextSiblingIndex;
+         stack[top++] = rootContainerIndex;
 
-         switch (childSnapshot.Type)
+         while (top > 0)
          {
-            case NodeType.Text:
-               prevIdx = ProcessTextNode(containerIndex, prevIdx, childIdx, nextSibling, sourceText, ref arena);
-               childIdx = nextSibling;
-               continue;
+            var containerIndex = stack[--top];
+            CoalesceContiguousTextNodes(containerIndex, sourceText, ref arena);
 
-            case NodeType.Link:
-            case NodeType.Image:
-            case NodeType.InlineCode:
-            case NodeType.CodeBlock:
-            case NodeType.IndentedCodeBlock:
-            case NodeType.HtmlBlock:
-            case NodeType.InlineHtml:
-            case NodeType.Autolink:
-            case NodeType.LinkReferenceDefinition:
-            case NodeType.FootnoteReference:
-            case NodeType.Variable:
-            case NodeType.MathBlock:
-            case NodeType.MathInline:
+            var prevIdx = -1;
+            var childIdx = arena.GetReadOnlyRef(containerIndex).FirstChildIndex;
+
+            while (childIdx != -1)
+            {
+               var childSnapshot = arena.GetReadOnlyRef(childIdx);
+               var nextSibling = childSnapshot.NextSiblingIndex;
+
+               switch (childSnapshot.Type)
+               {
+                  case NodeType.Text:
+                     prevIdx = ProcessTextNode(containerIndex, prevIdx, childIdx, nextSibling, sourceText, ref arena);
+                     childIdx = nextSibling;
+                     continue;
+
+                  case NodeType.Link:
+                  case NodeType.Image:
+                  case NodeType.InlineCode:
+                  case NodeType.CodeBlock:
+                  case NodeType.IndentedCodeBlock:
+                  case NodeType.HtmlBlock:
+                  case NodeType.InlineHtml:
+                  case NodeType.Autolink:
+                  case NodeType.LinkReferenceDefinition:
+                  case NodeType.FootnoteReference:
+                  case NodeType.Variable:
+                  case NodeType.MathBlock:
+                  case NodeType.MathInline:
+                     prevIdx = childIdx;
+                     childIdx = nextSibling;
+                     continue;
+               }
+
+               if (childSnapshot.FirstChildIndex != -1)
+               {
+                  if (top >= stack.Length)
+                  {
+                     var nextPool = ArrayPool<int>.Shared.Rent(stack.Length * 2);
+                     stack[..top].CopyTo(nextPool);
+                     if (rented is not null)
+                     {
+                        ArrayPool<int>.Shared.Return(rented);
+                     }
+
+                     rented = nextPool;
+                     stack = rented;
+                  }
+
+                  stack[top++] = childIdx;
+               }
+
                prevIdx = childIdx;
                childIdx = nextSibling;
-               continue;
+            }
          }
-
-         if (childSnapshot.FirstChildIndex != -1)
+      }
+      finally
+      {
+         if (rented is not null)
          {
-            ProcessContainer(childIdx, sourceText, ref arena);
+            ArrayPool<int>.Shared.Return(rented);
          }
-
-         prevIdx = childIdx;
-         childIdx = nextSibling;
       }
    }
 
@@ -409,8 +443,57 @@ internal static class ExtendedAutolinkProcessor
          return false;
       }
 
+      // Fast-path domain prefix scan so invalid candidates like "(www.(www.(www..." fail in O(domain_len)
+      // instead of scanning to the end of the line on every occurrence.
+      var domainScan = domainStart;
+      while (domainScan < text.Length && (IsValidDomainChar(text[domainScan]) || text[domainScan] == '.'))
+      {
+         domainScan++;
+      }
+
+      if (domainScan == domainStart)
+      {
+         return false;
+      }
+
+      var hasDirectPathStart = false;
+      if (domainScan < text.Length)
+      {
+         var stopChar = text[domainScan];
+         var isUrlBoundary = (stopChar != '\0' && stopChar <= ' ') || stopChar == '<' || char.IsWhiteSpace(stopChar);
+         if (!isUrlBoundary)
+         {
+            if (stopChar is '/' or '#')
+            {
+               hasDirectPathStart = true;
+            }
+            else if (stopChar is not ('?' or ':'))
+            {
+               // Only strippable trailing punctuation may follow the domain without a path delimiter.
+               if (!IsOnlyStrippableTrailingPunctuationUntilBoundary(text, domainScan))
+               {
+                  return false;
+               }
+            }
+         }
+      }
+
+      var candidateDomainEnd = domainScan;
+      if (!hasDirectPathStart)
+      {
+         while (candidateDomainEnd > domainStart && text[candidateDomainEnd - 1] is '.' or '_')
+         {
+            candidateDomainEnd--;
+         }
+      }
+
+      if (!IsValidGfmDomain(text.Slice(domainStart, candidateDomainEnd - domainStart)))
+      {
+         return false;
+      }
+
       // Scan raw URL until whitespace, '<', or ASCII control char ('\0' maps to U+FFFD per CommonMark §2.3)
-      var end = domainStart;
+      var end = domainScan;
       while (end < text.Length)
       {
          var ch = text[end];
@@ -444,6 +527,43 @@ internal static class ExtendedAutolinkProcessor
       }
 
       urlEnd = end;
+      return true;
+   }
+
+   private static bool IsOnlyStrippableTrailingPunctuationUntilBoundary(ReadOnlySpan<char> text, int index)
+   {
+      while (index < text.Length)
+      {
+         var c = text[index];
+         if ((c != '\0' && c <= ' ') || c == '<' || char.IsWhiteSpace(c))
+         {
+            return true;
+         }
+
+         if (c is '?' or '!' or '.' or ',' or ':' or '*' or '_' or '~' or ')')
+         {
+            index++;
+            continue;
+         }
+
+         if (c == '&')
+         {
+            var j = index + 1;
+            while (j < text.Length && char.IsAsciiLetterOrDigit(text[j]))
+            {
+               j++;
+            }
+
+            if (j > index + 1 && j < text.Length && text[j] == ';')
+            {
+               index = j + 1;
+               continue;
+            }
+         }
+
+         return false;
+      }
+
       return true;
    }
 

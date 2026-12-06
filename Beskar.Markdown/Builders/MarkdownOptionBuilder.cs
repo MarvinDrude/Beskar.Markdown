@@ -23,6 +23,7 @@ public sealed class MarkdownOptionBuilder
    private bool _enableSluggableHeaders;
    private bool _enableVariables;
    private int _maxVariableDepth = 8;
+   private int _maxVariableExpansions = 1_000;
    private bool _disableHtml;
    private bool _enableGfmTagFilter;
    private bool _enableSafeUrlFilter;
@@ -36,6 +37,7 @@ public sealed class MarkdownOptionBuilder
 
    // parser options
    private int _maxBlockDepth = 16;
+   private int _maxTableColumns = 128;
    private bool _parseFrontMatter;
    private bool _parseFrontMatterKeyValues = true;
    private bool _preserveRawFrontMatter;
@@ -68,6 +70,26 @@ public sealed class MarkdownOptionBuilder
    public MarkdownOptionBuilder WithMaxVariableDepth(int maxVariableDepth)
    {
       _maxVariableDepth = maxVariableDepth;
+      return this;
+   }
+
+   /// <summary>
+   /// Sets the maximum total number of recursive Markdown variable expansions allowed during a single render pass (valid range: 1–100,000, default: 1,000).
+   /// </summary>
+   /// <param name="maxVariableExpansions">Maximum total expansions for <c>{{var:md}}</c> variables.</param>
+   public MarkdownOptionBuilder WithMaxVariableExpansions(int maxVariableExpansions)
+   {
+      _maxVariableExpansions = maxVariableExpansions;
+      return this;
+   }
+
+   /// <summary>
+   /// Sets the maximum number of columns allowed in a Markdown table (valid range: 1–1,024, default: 128).
+   /// </summary>
+   /// <param name="maxTableColumns">Maximum column count per table.</param>
+   public MarkdownOptionBuilder WithMaxTableColumns(int maxTableColumns)
+   {
+      _maxTableColumns = maxTableColumns;
       return this;
    }
 
@@ -396,6 +418,24 @@ public sealed class MarkdownOptionBuilder
          if (extension.PlainRenderers.Length > 0)
          {
             plainRenderers.AddRange(extension.PlainRenderers);
+
+            foreach (var htmlRenderer in extension.Renderers)
+            {
+               var hasPlainOverride = false;
+               foreach (var plainRenderer in extension.PlainRenderers)
+               {
+                  if (plainRenderer.TargetTypeValue == htmlRenderer.TargetTypeValue)
+                  {
+                     hasPlainOverride = true;
+                     break;
+                  }
+               }
+
+               if (!hasPlainOverride)
+               {
+                  plainRenderers.Add(htmlRenderer);
+               }
+            }
          }
          else if (extension.Renderers.Length > 0)
          {
@@ -483,6 +523,17 @@ public sealed class MarkdownOptionBuilder
          }
       }
 
+      var plainRenderOptions = new RenderOptions(plainRenderers)
+      {
+         PreserveSoftBreaks = _preserveSoftBreaks,
+         SoftBreakAsHardBreak = _softBreakAsHardBreak,
+         AddBlockNewLines = _addBlockNewLines,
+         EnableSluggableHeaders = _enableSluggableHeaders,
+         EnableVariables = _enableVariables,
+         MaxVariableDepth = _maxVariableDepth,
+         MaxVariableExpansions = _maxVariableExpansions
+      };
+
       return new MarkdownOptions
       {
          RenderOptions = new RenderOptions(htmlRenderers)
@@ -494,6 +545,7 @@ public sealed class MarkdownOptionBuilder
             EnableSluggableHeaders = _enableSluggableHeaders,
             EnableVariables = _enableVariables,
             MaxVariableDepth = _maxVariableDepth,
+            MaxVariableExpansions = _maxVariableExpansions,
             DisableHtml = _disableHtml,
             EnableGfmTagFilter = _enableGfmTagFilter,
             EnableSafeUrlFilter = _enableSafeUrlFilter,
@@ -501,20 +553,14 @@ public sealed class MarkdownOptionBuilder
             OpenExternalLinksInNewTab = _openExternalLinksInNewTab,
             BaseUrl = _baseUrl,
             LinkRewriter = _linkRewriter,
-            CodeBlockRenderer = _codeBlockRenderer
+            CodeBlockRenderer = _codeBlockRenderer,
+            AssociatedPlainRenderOptions = plainRenderOptions
          },
-         PlainRenderOptions = new RenderOptions(plainRenderers)
-         {
-            PreserveSoftBreaks = _preserveSoftBreaks,
-            SoftBreakAsHardBreak = _softBreakAsHardBreak,
-            AddBlockNewLines = _addBlockNewLines,
-            EnableSluggableHeaders = _enableSluggableHeaders,
-            EnableVariables = _enableVariables,
-            MaxVariableDepth = _maxVariableDepth
-         },
+         PlainRenderOptions = plainRenderOptions,
          ParserOptions = new ParserOptions(blockParsers, inlineParsers)
          {
             MaxBlockDepth = _maxBlockDepth,
+            MaxTableColumns = _maxTableColumns,
             MaxVariableDepth = _maxVariableDepth,
             ParseFrontMatter = _parseFrontMatter,
             ParseFrontMatterKeyValues = _parseFrontMatterKeyValues,

@@ -41,11 +41,25 @@ var sw = Stopwatch.StartNew();
 long totalIterations = 0;
 long totalBytes = 0;
 
-var interestingChars = "#*_[]()<>! \t\n\r-+.:/\\`~|&;{}'\"=0123456789abcdefABCDEF".ToCharArray();
+var interestingChars = "#*_[]()<>! \t\n\r-+.:/\\`~|&;{}'\"=^$0123456789abcdefABCDEF".ToCharArray();
 var varOptions = MarkdownOptionBuilder.Create()
    .WithFrontMatter()
    .WithSluggableHeaders()
    .WithVariables()
+   .Build();
+var allFeaturesOptions = MarkdownOptionBuilder.Create()
+   .WithFrontMatter()
+   .WithSluggableHeaders()
+   .WithVariables()
+   .WithAutoLinks()
+   .WithAlertBlocks()
+   .WithFootnotes()
+   .WithMathematics()
+   .WithCustomContainers()
+   .WithEmphasisExtras()
+   .WithGfmTagFilter()
+   .WithSafeUrlFilter()
+   .WithBaseUrl("https://example.com/docs")
    .Build();
 var varData = new Dictionary<string, string>
 {
@@ -103,8 +117,8 @@ while (totalIterations < maxIterations)
          break;
 
       case 4:
-         // Structured-chaos markdown fragments (tables, blockquotes, lists, code, links, variables)
-         string[] tokens = ["> ", "- ", "1. ", "```", "~~~", "| ", "---", "![", "[", "](", " \"", "\")", "{{a:md}}", "{{x}}", "    ", "&amp;", "&#", "\n", "\r\n", "\r"];
+         // Structured-chaos markdown fragments (tables, blockquotes, lists, code, links, variables, opt-in extensions)
+         string[] tokens = ["> ", "> [!NOTE]\n", "- ", "1. ", "```", "~~~", "| ", "---", "![", "[", "](", " \"", "\")", "{{a:md}}", "{{x}}", "{{x::html}}", ":::note\n", ":::\n", "$$\n", "$x$", "[^1]", "[^1]: ", "==", "++", "^", "~", "https://example.com ", "www.example.com ", "a@b.co ", "<!-- ", "-->", "    ", "&amp;", "&#", "\n", "\r\n", "\r"];
          var count = Random.Shared.Next(1, 60);
          for (var i = 0; i < count; i++)
          {
@@ -141,7 +155,16 @@ while (totalIterations < maxIterations)
 
    try
    {
-      if (totalIterations % 5 == 0)
+      if (totalIterations % 11 == 0)
+      {
+         var full = BeMarkdown.ParseFullContextual(input, allFeaturesOptions, varData);
+         var utf8 = BeMarkdown.ToContextualHtmlUtf8(input, allFeaturesOptions, varData);
+         if (!Encoding.UTF8.GetBytes(full.Html).AsSpan().SequenceEqual(utf8))
+         {
+            throw new InvalidOperationException("UTF-8 HTML output diverged from UTF-16 HTML output.");
+         }
+      }
+      else if (totalIterations % 5 == 0)
       {
          _ = BeMarkdown.ToHtmlAndPlainText(input);
       }

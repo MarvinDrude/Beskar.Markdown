@@ -28,12 +28,13 @@ public sealed class SuperscriptParser : IInlineParser
          return true;
       }
 
-      if (parser.HasFailedLineFlag(InlineParser<TData>.FailedLineSuperscript))
+      if (parser.HasFailedLineFlag(InlineParser<TData>.FailedLineSuperscript)
+          || parser.CurrentInlineNestingDepth >= InlineParser<TData>.MaxInlineNestingDepth)
       {
          return false;
       }
 
-      var closeIdx = DelimitedInlineScanUtils.FindClosingSingleDelimiter(text, '^', options.EnableMathematics, out var scannedToEnd);
+      var closeIdx = DelimitedInlineScanUtils.FindClosingSingleDelimiter(in state, in arena, ref parser, '^', options.EnableMathematics, out var scannedToEnd);
       if (closeIdx <= 1)
       {
          if (scannedToEnd)

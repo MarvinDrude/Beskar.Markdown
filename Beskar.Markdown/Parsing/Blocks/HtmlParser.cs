@@ -242,7 +242,7 @@ public sealed class HtmlParser : IBlockParser
             "h3" or "h4" or "h5" or "h6" or "head" or "header" or "hr" or "html" or
             "iframe" or "legend" or "li" or "link" or "main" or "menu" or "menuitem" or
             "nav" or "noframes" or "ol" or "optgroup" or "option" or "p" or "param" or
-            "search" or "section" or "source" or "summary" or "table" or "tbody" or "td" or
+            "search" or "section" or "summary" or "table" or "tbody" or "td" or
             "tfoot" or "th" or "thead" or "title" or "tr" or "track" or "ul" => true,
          _ => false
       };

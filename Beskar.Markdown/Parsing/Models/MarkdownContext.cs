@@ -49,6 +49,10 @@ public sealed class MarkdownContext<TData>
 
    internal int NextSubFootnoteOffset { get; set; }
 
+   internal int TotalTableCells { get; set; }
+
+   internal VariableExpansionBudget? ExpansionBudget { get; set; }
+
    internal ParserOptions? ParserOptions { get; set; }
 
    internal void ShareHeaderTrackingWith(MarkdownContext<TData> parent)
@@ -93,6 +97,13 @@ public sealed class MarkdownContext<TData>
       VariableDepth = 0;
       FootnoteIdOffset = 0;
       NextSubFootnoteOffset = 0;
+      TotalTableCells = 0;
+      ExpansionBudget = null;
       ParserOptions = null;
    }
+}
+
+internal sealed class VariableExpansionBudget(int remaining)
+{
+   public int Remaining = remaining;
 }

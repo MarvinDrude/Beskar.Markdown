@@ -9,6 +9,7 @@ public sealed class VariableBlockParser : IBlockParser
    public int Priority => 10_065;
    public int SupportedTypeValue => (int)NodeType.Variable;
    public bool CanRemainOpen => false;
+   public bool CanInterruptParagraph => false;
    public ReadOnlySpan<char> LeadingTriggerChars => "{";
    public bool RequiresUnindented => true;
 
@@ -47,6 +48,15 @@ public sealed class VariableBlockParser : IBlockParser
          return -1;
       }
 
+      if (format == VariableFormat.Text)
+      {
+         if ((matchContext.ParentIndex != -1 && arena.GetReadOnlyRef(matchContext.ParentIndex).Type == NodeType.ListItem)
+             || IsFollowedBySetextUnderline(in state))
+         {
+            return -1;
+         }
+      }
+
       var nameStart = state.GlobalOffset + contentStart + 2 + nameRelStart;
 
       var node = MarkdownNode.Create(NodeType.Variable, new TextSpan(nameStart, nameLength));
@@ -56,6 +66,63 @@ public sealed class VariableBlockParser : IBlockParser
       var nodeIndex = arena.Add(in node);
       state.ConsumeRest();
       return nodeIndex;
+   }
+
+   private static bool IsFollowedBySetextUnderline<TData>(in LineState<TData> state)
+   {
+      var fullText = state.FullText;
+      var pos = state.GlobalOffset + state.RawLine.Length;
+      if (pos >= fullText.Length)
+      {
+         return false;
+      }
+
+      if (fullText[pos] == '\r')
+      {
+         pos++;
+         if (pos < fullText.Length && fullText[pos] == '\n')
+         {
+            pos++;
+         }
+      }
+      else if (fullText[pos] == '\n')
+      {
+         pos++;
+      }
+      else
+      {
+         return false;
+      }
+
+      var spaces = 0;
+      while (pos < fullText.Length && fullText[pos] == ' ' && spaces < 4)
+      {
+         spaces++;
+         pos++;
+      }
+
+      if (spaces >= 4 || pos >= fullText.Length)
+      {
+         return false;
+      }
+
+      var marker = fullText[pos];
+      if (marker is not ('=' or '-'))
+      {
+         return false;
+      }
+
+      while (pos < fullText.Length && fullText[pos] == marker)
+      {
+         pos++;
+      }
+
+      while (pos < fullText.Length && fullText[pos] is ' ' or '\t')
+      {
+         pos++;
+      }
+
+      return pos >= fullText.Length || fullText[pos] is '\r' or '\n';
    }
 
    internal static bool IsVariableBlockStart<TData>(in LineState<TData> state)

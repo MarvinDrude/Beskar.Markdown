@@ -106,7 +106,7 @@ public sealed class FootnoteDefinitionParser : IBlockParser
             return false;
          }
 
-         if (!char.IsWhiteSpace(c))
+         if (!LinkUtils.IsLinkLabelWhitespace(c))
          {
             hasNonWhitespace = true;
          }
@@ -122,6 +122,11 @@ public sealed class FootnoteDefinitionParser : IBlockParser
    {
       if (state.IsBlank)
       {
+         if (arena.GetReadOnlyRef(nodeIndex).FirstChildIndex == -1)
+         {
+            return false;
+         }
+
          arena.GetRef(nodeIndex).FootnoteSawBlankLine = 1;
          return true;
       }

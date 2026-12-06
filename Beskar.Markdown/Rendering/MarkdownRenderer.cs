@@ -15,6 +15,9 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
       RenderOptions options,
       ref TextWriterIndentSlim writer)
    {
+      ArgumentNullException.ThrowIfNull(context);
+      ArgumentNullException.ThrowIfNull(options);
+
       if (options.SanitizerFunc is null)
       {
          RenderCore(context, in nodes, options, ref writer);
@@ -65,6 +68,7 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
       if (context.VariableDepth == 0)
       {
          context.NextSubFootnoteOffset = 0;
+         context.ExpansionBudget = null;
       }
 
       ref readonly var documentNode = ref nodes[0];
@@ -83,6 +87,9 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
       in ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
+      ArgumentNullException.ThrowIfNull(context);
+      ArgumentNullException.ThrowIfNull(options);
+
       if (nodes.IsEmpty)
       {
          return options.SanitizerFunc is not null
@@ -112,6 +119,8 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
       RenderOptions options,
       IBufferWriter<byte> destination)
    {
+      ArgumentNullException.ThrowIfNull(context);
+      ArgumentNullException.ThrowIfNull(options);
       ArgumentNullException.ThrowIfNull(destination);
 
       if (nodes.IsEmpty)
@@ -146,6 +155,8 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
       RenderOptions options,
       Stream destination)
    {
+      ArgumentNullException.ThrowIfNull(context);
+      ArgumentNullException.ThrowIfNull(options);
       ArgumentNullException.ThrowIfNull(destination);
 
       if (nodes.IsEmpty)
@@ -181,6 +192,9 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
       Span<byte> destination,
       out int bytesWritten)
    {
+      ArgumentNullException.ThrowIfNull(context);
+      ArgumentNullException.ThrowIfNull(options);
+
       if (nodes.IsEmpty)
       {
          if (options.SanitizerFunc is not null)
@@ -189,7 +203,7 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
                options.SanitizerFunc(ReadOnlySpan<char>.Empty).AsSpan(),
                destination,
                out bytesWritten);
-         }
+          }
 
          bytesWritten = 0;
          return true;
@@ -219,6 +233,8 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
       scoped in ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
+      ArgumentNullException.ThrowIfNull(context);
+      ArgumentNullException.ThrowIfNull(options);
       if (nodes.IsEmpty)
       {
          return options.SanitizerFunc is not null

@@ -44,7 +44,7 @@ public sealed class RenderOptions
    public int MaxVariableDepth
    {
       get;
-      init
+      set
       {
          if (value is < 1 or > 32)
          {
@@ -54,6 +54,28 @@ public sealed class RenderOptions
          field = value;
       }
    } = 8;
+
+   public int MaxVariableExpansions
+   {
+      get;
+      set
+      {
+         if (value is < 1 or > 100_000)
+         {
+            throw new ArgumentOutOfRangeException(nameof(value), "Max variable expansions must be between 1 and 100000.");
+         }
+
+         field = value;
+      }
+   } = 1_000;
+
+   internal bool IsMetadataPlainRender { get; set; }
+
+   internal RenderOptions? AssociatedPlainRenderOptions { get; init; }
+
+   internal bool HasCustomRenderers =>
+      _customNodeRendererLookup is { Count: > 0 }
+      || AssociatedPlainRenderOptions?._customNodeRendererLookup is { Count: > 0 };
 
    public ICodeBlockRenderer? CodeBlockRenderer { get; set; }
 
@@ -110,11 +132,51 @@ public sealed class RenderOptions
       BaseUrl = source.BaseUrl;
       LinkRewriter = source.LinkRewriter;
       MaxVariableDepth = source.MaxVariableDepth;
+      MaxVariableExpansions = source.MaxVariableExpansions;
+      IsMetadataPlainRender = source.IsMetadataPlainRender;
+      AssociatedPlainRenderOptions = source.AssociatedPlainRenderOptions;
       CodeBlockRenderer = source.CodeBlockRenderer;
       SanitizerFunc = source.SanitizerFunc;
    }
 
    public RenderOptions Clone() => new(this);
+
+   internal RenderOptions CreateMetadataPlainOptions()
+   {
+      var customLookup = AssociatedPlainRenderOptions?._customNodeRendererLookup is { Count: > 0 } associatedLookup
+         ? associatedLookup
+         : _customNodeRendererLookup;
+
+      if (customLookup is not { Count: > 0 })
+      {
+         var plain = _plainDefaultShared.Clone();
+         plain.AddBlockNewLines = false;
+         plain.EnableVariables = true;
+         plain.DisableHtml = DisableHtml;
+         plain.MaxVariableDepth = MaxVariableDepth;
+         plain.MaxVariableExpansions = MaxVariableExpansions;
+         plain.IsMetadataPlainRender = true;
+         return plain;
+      }
+
+      var merged = new List<INodeRenderer>(_plainDefaultShared._nodeRenderer.Length + customLookup.Count);
+      merged.AddRange(_plainDefaultShared._nodeRenderer);
+
+      foreach (var renderer in customLookup.Values)
+      {
+         merged.Add(renderer);
+      }
+
+      return new RenderOptions(merged)
+      {
+         AddBlockNewLines = false,
+         EnableVariables = true,
+         DisableHtml = DisableHtml,
+         MaxVariableDepth = MaxVariableDepth,
+         MaxVariableExpansions = MaxVariableExpansions,
+         IsMetadataPlainRender = true
+      };
+   }
 
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public INodeRenderer? GetRenderer(int type)

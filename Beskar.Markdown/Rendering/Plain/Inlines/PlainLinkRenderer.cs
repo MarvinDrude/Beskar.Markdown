@@ -18,6 +18,15 @@ public sealed class PlainLinkRenderer : INodeRenderer
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
+      if (options.IsMetadataPlainRender)
+      {
+         if (current.FirstChildIndex != -1)
+         {
+            current.RenderChildren(context, rawText, nodes, ref writer, options);
+         }
+         return;
+      }
+
       var rawUrl = rawText.Slice(current.LinkUrlStart, current.LinkUrlLength);
 
       if (current.FirstChildIndex == -1)
@@ -35,7 +44,7 @@ public sealed class PlainLinkRenderer : INodeRenderer
          return;
       }
 
-      if (rawUrl.IndexOfAny('\\', '&') == -1)
+      if (rawUrl.IndexOfAny('\\', '&', '\0') == -1)
       {
          if (linkText.IsEmpty)
          {

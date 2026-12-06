@@ -98,6 +98,11 @@ internal static class FootnoteRenderHelper
          return;
       }
 
+      if (!writer.WrittenSpan.IsEmpty && writer.WrittenSpan[^1] is not ('\r' or '\n'))
+      {
+         writer.WriteLine();
+      }
+
       Span<char> numBuf = stackalloc char[16];
       var footnotes = context.OrderedFootnotes;
       for (var i = 0; i < footnotes.Count; i++)

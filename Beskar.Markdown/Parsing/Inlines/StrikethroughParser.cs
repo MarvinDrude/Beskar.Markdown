@@ -38,15 +38,19 @@ public sealed class StrikethroughParser : IInlineParser
          return false;
       }
 
-      if (parser.HasFailedLineFlag(InlineParser<TData>.FailedLineStrikethrough))
+      if (parser.HasFailedLineFlag(InlineParser<TData>.FailedLineStrikethrough)
+          || parser.CurrentInlineNestingDepth >= InlineParser<TData>.MaxInlineNestingDepth)
       {
          return false;
       }
 
-      var closeIdx = FindClosingDoubleTilde(text, options.EnableMathematics);
+      var closeIdx = FindClosingDoubleTilde(in state, in arena, ref parser, options.EnableMathematics, out var scannedToEnd);
       if (closeIdx <= 2)
       {
-         parser.MarkFailedLineFlag(InlineParser<TData>.FailedLineStrikethrough);
+         if (scannedToEnd)
+         {
+            parser.MarkFailedLineFlag(InlineParser<TData>.FailedLineStrikethrough);
+         }
          return false;
       }
 
@@ -62,9 +66,19 @@ public sealed class StrikethroughParser : IInlineParser
       return true;
    }
 
-   private static int FindClosingDoubleTilde(ReadOnlySpan<char> text, bool enableMathematics)
+   private static int FindClosingDoubleTilde<TData>(
+      in InlineState<TData> state,
+      in MarkdownNodeArena arena,
+      scoped ref InlineParser<TData> parser,
+      bool enableMathematics,
+      out bool scannedToEnd)
    {
-      var noMoreAngle = false;
+      scannedToEnd = false;
+      var text = state.RemainingText;
+      var hasOuterOpenBracket = parser.HasOpenBrackets;
+      var bracketDepth = 0;
+      uint failedAngleFlags = 0;
+      uint failedBacktickMask = 0;
       var noMoreSingleMath = false;
       var noMoreDoubleMath = false;
 
@@ -79,13 +93,17 @@ public sealed class StrikethroughParser : IInlineParser
 
          if (c == '`')
          {
-            i = DelimitedInlineScanUtils.SkipCodeSpan(text, i);
+            i = DelimitedInlineScanUtils.SkipCodeSpan(text, i, ref failedBacktickMask, out var tickLen, out var matchedOnLine);
+            if (!matchedOnLine && DelimitedInlineScanUtils.HasClosingBacktickInNextFragments(in state, in arena, ref parser, tickLen))
+            {
+               return -1;
+            }
             continue;
          }
 
-         if (c == '<' && !noMoreAngle)
+         if (c == '<')
          {
-            if (DelimitedInlineScanUtils.TrySkipAngleConstruct(text, i, out var angleEnd, ref noMoreAngle))
+            if (DelimitedInlineScanUtils.TrySkipAngleConstruct(text, i, out var angleEnd, ref failedAngleFlags))
             {
                i = angleEnd;
                continue;
@@ -101,6 +119,37 @@ public sealed class StrikethroughParser : IInlineParser
             }
          }
 
+         if (c == '[')
+         {
+            bracketDepth++;
+            continue;
+         }
+
+         if (c == ']')
+         {
+            if (i + 1 < text.Length && text[i + 1] == '('
+                && LinkScanUtils.TryParseInlineTarget(text, i + 1, out var closeParenIdx, out _, out _, out _, out _))
+            {
+               if (bracketDepth > 0)
+               {
+                  bracketDepth--;
+                  i = closeParenIdx;
+                  continue;
+               }
+
+               if (hasOuterOpenBracket)
+               {
+                  return -1;
+               }
+            }
+            else if (bracketDepth > 0)
+            {
+               bracketDepth--;
+            }
+
+            continue;
+         }
+
          if (c == '~' && text[i + 1] == '~')
          {
             if (i + 2 < text.Length && text[i + 2] == '~')
@@ -112,10 +161,16 @@ public sealed class StrikethroughParser : IInlineParser
                continue;
             }
 
+            if (CharClassifier.IsBlankSpan(text.Slice(2, i - 2)))
+            {
+               return -1;
+            }
+
             return i;
          }
       }
 
+      scannedToEnd = true;
       return -1;
    }
 }

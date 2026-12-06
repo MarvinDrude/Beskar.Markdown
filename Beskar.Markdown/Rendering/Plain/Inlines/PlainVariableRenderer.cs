@@ -40,7 +40,14 @@ public sealed class PlainVariableRenderer : INodeRenderer
       switch (current.VariableFormat)
       {
          case VariableFormat.Html:
-            writer.WriteNullSafe(value.AsSpan());
+            if (options.IsMetadataPlainRender && !options.DisableHtml)
+            {
+               VariableRenderHelper.WriteStrippedHtml(value.AsSpan(), ref writer);
+            }
+            else
+            {
+               writer.WriteNullSafe(value.AsSpan());
+            }
             if (isBlock && options.AddBlockNewLines)
             {
                writer.WriteLine();

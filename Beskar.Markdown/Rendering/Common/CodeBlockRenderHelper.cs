@@ -21,12 +21,43 @@ internal static class CodeBlockRenderHelper
          return false;
       }
 
+      var needsLanguageDecode = !language.IsEmpty && language.IndexOfAny('\\', '&', '\0') != -1;
+      if (!needsLanguageDecode)
+      {
+         return TryRenderFencedWithDecodedLanguage(context, rawText, ref writer, in current, nodes, options, language);
+      }
+
+      string decodedLanguage;
+      var langWriter = new TextWriterIndentSlim(stackalloc char[Math.Clamp(language.Length, 32, 128)], stackalloc char[1]);
+      try
+      {
+         langWriter.WriteHtmlDecoded(language);
+         decodedLanguage = langWriter.ToString();
+      }
+      finally
+      {
+         langWriter.Dispose();
+      }
+
+      return TryRenderFencedWithDecodedLanguage(
+         context, rawText, ref writer, in current, nodes, options, decodedLanguage.AsSpan());
+   }
+
+   private static bool TryRenderFencedWithDecodedLanguage<TData>(
+      MarkdownContext<TData> context,
+      ReadOnlySpan<char> rawText,
+      ref TextWriterIndentSlim writer,
+      in MarkdownNode current,
+      ReadOnlySpan<MarkdownNode> nodes,
+      RenderOptions options,
+      ReadOnlySpan<char> language)
+   {
       if (current.CodeBlockUsesFragments == 0)
       {
          var text = current.TextSpan.Slice(rawText);
-         if (text.IsEmpty || (text.IndexOf('\r') == -1 && text[^1] == '\n'))
+         if (text.IsEmpty || (text.IndexOfAny('\r', '\0') == -1 && text[^1] == '\n'))
          {
-            return options.CodeBlockRenderer.TryRender(context, ref writer, text, language);
+            return options.CodeBlockRenderer!.TryRender(context, ref writer, text, language);
          }
 
          var normalizedBuffer = new BufferWriter<char>(text.Length + 1);
@@ -38,7 +69,7 @@ internal static class CodeBlockRenderHelper
                normalizedBuffer.Write(['\n']);
             }
 
-            return options.CodeBlockRenderer.TryRender(context, ref writer, normalizedBuffer.WrittenSpan, language);
+            return options.CodeBlockRenderer!.TryRender(context, ref writer, normalizedBuffer.WrittenSpan, language);
          }
          finally
          {
@@ -50,7 +81,7 @@ internal static class CodeBlockRenderHelper
       try
       {
          WriteRawFragmentsToBuffer(rawText, in current, nodes, ref buffer);
-         return options.CodeBlockRenderer.TryRender(context, ref writer, buffer.WrittenSpan, language);
+         return options.CodeBlockRenderer!.TryRender(context, ref writer, buffer.WrittenSpan, language);
       }
       finally
       {
@@ -127,38 +158,61 @@ internal static class CodeBlockRenderHelper
       }
 
       var lastValidChildIndex = FindLastNonBlankFragment(rawText, in current, nodes);
-      using var buffer = new BufferWriter<char>(Math.Max(current.TextSpan.Length, 64));
-
-      var childIdx = current.FirstChildIndex;
-      while (childIdx != -1)
+      var buffer = new BufferWriter<char>(Math.Max(current.TextSpan.Length, 64));
+      try
       {
-         ref readonly var child = ref nodes[childIdx];
-         var nextIdx = child.NextSiblingIndex;
-
-         if (child.Type == NodeType.IndentedCodeFragment)
+         var childIdx = current.FirstChildIndex;
+         while (childIdx != -1)
          {
-            if (child.TextSpan is { Start: >= 0, Length: > 0 } || child.LeadingVirtualSpaces > 0)
+            ref readonly var child = ref nodes[childIdx];
+            var nextIdx = child.NextSiblingIndex;
+
+            if (child.Type == NodeType.IndentedCodeFragment)
             {
-               for (var i = 0; i < child.LeadingVirtualSpaces; i++)
+               if (child.TextSpan is { Start: >= 0, Length: > 0 } || child.LeadingVirtualSpaces > 0)
                {
-                  buffer.Write([' ']);
+                  for (var i = 0; i < child.LeadingVirtualSpaces; i++)
+                  {
+                     buffer.Write([' ']);
+                  }
+
+                  WriteNullSafeToBuffer(child.TextSpan.Slice(rawText), ref buffer);
                }
 
-               buffer.Write(child.TextSpan.Slice(rawText));
+               buffer.Write(['\n']);
+
+               if (childIdx == lastValidChildIndex)
+               {
+                  break;
+               }
             }
 
-            buffer.Write(['\n']);
-
-            if (childIdx == lastValidChildIndex)
-            {
-               break;
-            }
+            childIdx = nextIdx;
          }
 
-         childIdx = nextIdx;
-      }
+         if (!language.IsEmpty && language.IndexOfAny('\\', '&', '\0') != -1)
+         {
+            string decodedLanguage;
+            var langWriter = new TextWriterIndentSlim(stackalloc char[Math.Clamp(language.Length, 32, 128)], stackalloc char[1]);
+            try
+            {
+               langWriter.WriteHtmlDecoded(language);
+               decodedLanguage = langWriter.ToString();
+            }
+            finally
+            {
+               langWriter.Dispose();
+            }
 
-      return options.CodeBlockRenderer.TryRender(context, ref writer, buffer.WrittenSpan, language);
+            return options.CodeBlockRenderer.TryRender(context, ref writer, buffer.WrittenSpan, decodedLanguage.AsSpan());
+         }
+
+         return options.CodeBlockRenderer.TryRender(context, ref writer, buffer.WrittenSpan, language);
+      }
+      finally
+      {
+         buffer.Dispose();
+      }
    }
 
    public static void WriteIndentedContent(
@@ -256,7 +310,7 @@ internal static class CodeBlockRenderHelper
          var lineSpan = child.TextSpan.Slice(rawText);
          if (!lineSpan.IsEmpty)
          {
-            buffer.Write(lineSpan);
+            WriteNullSafeToBuffer(lineSpan, ref buffer);
          }
 
          buffer.Write(['\n']);
@@ -272,6 +326,34 @@ internal static class CodeBlockRenderHelper
       writer.Write(spaces);
    }
 
+   private static void WriteNullSafeToBuffer(ReadOnlySpan<char> text, ref BufferWriter<char> buffer)
+   {
+      if (text.IndexOf('\0') == -1)
+      {
+         buffer.Write(text);
+         return;
+      }
+
+      var pos = 0;
+      while (pos < text.Length)
+      {
+         var rel = text[pos..].IndexOf('\0');
+         if (rel == -1)
+         {
+            buffer.Write(text[pos..]);
+            return;
+         }
+
+         if (rel > 0)
+         {
+            buffer.Write(text.Slice(pos, rel));
+         }
+
+         buffer.Write(['\uFFFD']);
+         pos += rel + 1;
+      }
+   }
+
    private static void WriteNormalizedToBuffer(ReadOnlySpan<char> text, ref BufferWriter<char> buffer)
    {
       var pos = 0;
@@ -280,14 +362,14 @@ internal static class CodeBlockRenderHelper
          var rel = text[pos..].IndexOf('\r');
          if (rel == -1)
          {
-            buffer.Write(text[pos..]);
+            WriteNullSafeToBuffer(text[pos..], ref buffer);
             return;
          }
 
          var abs = pos + rel;
          if (abs > pos)
          {
-            buffer.Write(text[pos..abs]);
+            WriteNullSafeToBuffer(text[pos..abs], ref buffer);
          }
 
          buffer.Write(['\n']);

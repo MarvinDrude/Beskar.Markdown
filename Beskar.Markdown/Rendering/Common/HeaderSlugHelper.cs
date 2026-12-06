@@ -64,6 +64,8 @@ internal static class HeaderSlugHelper
       }
    }
 
+   private const int MaxTraversalDepth = 128;
+
    private static void GenerateSlugAndPlainText<TData>(
       MarkdownContext<TData> context,
       int childIdx,
@@ -73,8 +75,14 @@ internal static class HeaderSlugHelper
       ReadOnlySpan<char> rawText,
       RenderOptions options,
       ref bool hasWrittenContent,
-      ref bool pendingHyphen)
+      ref bool pendingHyphen,
+      int depth = 0)
    {
+      if (depth > MaxTraversalDepth)
+      {
+         return;
+      }
+
       Span<char> spaceBuf = [' '];
 
       while (childIdx != -1)
@@ -120,6 +128,10 @@ internal static class HeaderSlugHelper
                      {
                         AppendMarkdownVariable(context, value, options, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
                      }
+                     else if (child.VariableFormat == VariableFormat.Html && !options.DisableHtml)
+                     {
+                        AppendHtmlStrippedText(value.AsSpan(), ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+                     }
                      else
                      {
                         AppendPlainAndSlug(value.AsSpan(), ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
@@ -153,12 +165,38 @@ internal static class HeaderSlugHelper
                      rawText,
                      options,
                      ref hasWrittenContent,
-                     ref pendingHyphen);
+                     ref pendingHyphen,
+                     depth + 1);
                }
                break;
          }
 
          childIdx = child.NextSiblingIndex;
+      }
+   }
+
+   private static void AppendHtmlStrippedText(
+      ReadOnlySpan<char> html,
+      ref TextWriterIndentSlim slugWriter,
+      ref TextWriterIndentSlim plainTextWriter,
+      ref bool hasWrittenContent,
+      ref bool pendingHyphen)
+   {
+      if (html.IndexOf('<') == -1)
+      {
+         AppendPlainAndSlug(html, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+         return;
+      }
+
+      var strippedWriter = new TextWriterIndentSlim(stackalloc char[Math.Clamp(html.Length, 32, 256)], stackalloc char[1]);
+      try
+      {
+         VariableRenderHelper.WriteStrippedHtml(html, ref strippedWriter);
+         AppendPlainAndSlug(strippedWriter.WrittenSpan, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+      }
+      finally
+      {
+         strippedWriter.Dispose();
       }
    }
 

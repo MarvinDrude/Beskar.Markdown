@@ -1,6 +1,7 @@
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing;
 using Beskar.Markdown.Parsing.Models;
+using Beskar.Markdown.Parsing.Utils;
 using Beskar.Memory.Owners;
 using Beskar.Memory.Writers;
 
@@ -79,7 +80,7 @@ internal static class VariableRenderHelper
       RenderOptions options,
       bool isBlock)
    {
-      RenderMarkdownCore(context, value, ref writer, options, isBlock, options.MaxVariableDepth);
+      RenderMarkdownCore(context, value, ref writer, options, isBlock, options.MaxVariableDepth, isMetadataOnly: false);
    }
 
    public static void RenderPlainMarkdown<TData>(
@@ -88,8 +89,97 @@ internal static class VariableRenderHelper
       ref TextWriterIndentSlim writer,
       RenderOptions options)
    {
-      var plainOptions = _plainAltOptions ??= CreatePlainAltOptions();
-      RenderMarkdownCore(context, value, ref writer, plainOptions, isBlock: false, options.MaxVariableDepth);
+      var plainOptions = !options.HasCustomRenderers
+         && !options.DisableHtml
+         && options.MaxVariableDepth == _plainAltOptions.MaxVariableDepth
+         && options.MaxVariableExpansions == _plainAltOptions.MaxVariableExpansions
+         ? _plainAltOptions
+         : options.CreateMetadataPlainOptions();
+
+      RenderMarkdownCore(context, value, ref writer, plainOptions, isBlock: false, options.MaxVariableDepth, isMetadataOnly: true);
+   }
+
+   public static void WriteStrippedHtml(ReadOnlySpan<char> text, ref TextWriterIndentSlim writer)
+   {
+      if (text.IsEmpty)
+      {
+         return;
+      }
+
+      var pos = 0;
+      while (pos < text.Length)
+      {
+         var ltRel = text[pos..].IndexOf('<');
+         if (ltRel == -1)
+         {
+            writer.WriteNullSafe(text[pos..]);
+            return;
+         }
+
+         var ltIdx = pos + ltRel;
+         if (ltIdx > pos)
+         {
+            writer.WriteNullSafe(text[pos..ltIdx]);
+         }
+
+         var remaining = text[ltIdx..];
+         if (TryGetHtmlTagLength(remaining, out var tagLen))
+         {
+            pos = ltIdx + tagLen;
+            continue;
+         }
+
+         writer.Write("<");
+         pos = ltIdx + 1;
+      }
+   }
+
+   private static bool TryGetHtmlTagLength(ReadOnlySpan<char> slice, out int length)
+   {
+      if (HtmlTagUtils.TryParseCompleteTag(slice, out length))
+      {
+         return true;
+      }
+
+      if (slice.StartsWith("<!--", StringComparison.Ordinal))
+      {
+         var close = slice[4..].IndexOf("-->", StringComparison.Ordinal);
+         if (close != -1)
+         {
+            length = 4 + close + 3;
+            return true;
+         }
+      }
+      else if (slice.StartsWith("<![CDATA[", StringComparison.Ordinal))
+      {
+         var close = slice[9..].IndexOf("]]>", StringComparison.Ordinal);
+         if (close != -1)
+         {
+            length = 9 + close + 3;
+            return true;
+         }
+      }
+      else if (slice.StartsWith("<?", StringComparison.Ordinal))
+      {
+         var close = slice[2..].IndexOf("?>", StringComparison.Ordinal);
+         if (close != -1)
+         {
+            length = 2 + close + 2;
+            return true;
+         }
+      }
+      else if (slice.Length >= 3 && slice[0] == '<' && slice[1] == '!' && char.IsAsciiLetter(slice[2]))
+      {
+         var close = slice[3..].IndexOf('>');
+         if (close != -1)
+         {
+            length = 3 + close + 1;
+            return true;
+         }
+      }
+
+      length = 0;
+      return false;
    }
 
    private static void RenderMarkdownCore<TData>(
@@ -98,12 +188,31 @@ internal static class VariableRenderHelper
       ref TextWriterIndentSlim writer,
       RenderOptions options,
       bool isBlock,
-      int maxVariableDepth)
+      int maxVariableDepth,
+      bool isMetadataOnly)
    {
-      if (context.VariableDepth >= maxVariableDepth)
+      var effectiveMaxDepth = context.ParserOptions is { } configuredParserOptions
+         ? Math.Min(maxVariableDepth, configuredParserOptions.MaxVariableDepth)
+         : maxVariableDepth;
+
+      if (context.VariableDepth >= effectiveMaxDepth)
       {
          return;
       }
+
+      var budget = context.ExpansionBudget;
+      if (budget is null)
+      {
+         budget = new VariableExpansionBudget(options.MaxVariableExpansions);
+         context.ExpansionBudget = budget;
+      }
+
+      if (budget.Remaining <= 0)
+      {
+         return;
+      }
+
+      budget.Remaining--;
 
       var parserOptions = context.ParserOptions
          ?? (options.EnableVariables
@@ -115,19 +224,22 @@ internal static class VariableRenderHelper
 
       using var nodeBufferOwner = new SpanOwner<MarkdownNode>(initialNodeCount);
       using var subParser = new MarkdownParser<TData>(span, nodeBufferOwner.Span);
-      var footnoteOffset = Math.Max(
-         context.NextSubFootnoteOffset,
-         context.HasOrderedFootnotes ? context.FootnoteIdOffset + context.OrderedFootnotes.Count : context.FootnoteIdOffset);
+      var footnoteOffset = isMetadataOnly
+         ? 0
+         : Math.Max(
+            context.NextSubFootnoteOffset,
+            context.HasOrderedFootnotes ? context.FootnoteIdOffset + context.OrderedFootnotes.Count : context.FootnoteIdOffset);
 
       var subContext = new MarkdownContext<TData>
       {
          Data = context.Data,
          VariableResolver = context.VariableResolver,
          VariableDepth = context.VariableDepth + 1,
-         FootnoteIdOffset = footnoteOffset
+         FootnoteIdOffset = footnoteOffset,
+         ExpansionBudget = budget
       };
 
-      if (options.EnableSluggableHeaders)
+      if (isBlock && !isMetadataOnly && options.EnableSluggableHeaders)
       {
          subContext.ShareHeaderTrackingWith(context);
       }
@@ -142,7 +254,7 @@ internal static class VariableRenderHelper
 
       subParser.ParseInto(subContext, parserOptions, allowFrontMatter: false);
 
-      if (subContext.HasOrderedFootnotes)
+      if (!isMetadataOnly && subContext.HasOrderedFootnotes)
       {
          context.NextSubFootnoteOffset = Math.Max(
             context.NextSubFootnoteOffset,
@@ -152,11 +264,9 @@ internal static class VariableRenderHelper
       var subNodes = subParser.WrittenNodes;
       if (!isBlock && subNodes.Length > 1 && subNodes[0].Type == NodeType.Document)
       {
-         var singleParaIdx = FindSingleStructuralParagraph(subNodes, subNodes[0].FirstChildIndex);
-         if (singleParaIdx != -1)
+         if (TryRenderInlineUnwrapped(subContext, span, subNodes, ref writer, options, isMetadataOnly))
          {
-            subNodes[singleParaIdx].RenderChildren(subContext, span, subNodes, ref writer, options);
-            if (subContext.NextSubFootnoteOffset > context.NextSubFootnoteOffset)
+            if (!isMetadataOnly && subContext.NextSubFootnoteOffset > context.NextSubFootnoteOffset)
             {
                context.NextSubFootnoteOffset = subContext.NextSubFootnoteOffset;
             }
@@ -167,45 +277,83 @@ internal static class VariableRenderHelper
       var subRenderer = new MarkdownRenderer(span);
       subRenderer.RenderCore(subContext, in subNodes, options, ref writer);
 
-      if (subContext.NextSubFootnoteOffset > context.NextSubFootnoteOffset)
+      if (!isMetadataOnly && subContext.NextSubFootnoteOffset > context.NextSubFootnoteOffset)
       {
          context.NextSubFootnoteOffset = subContext.NextSubFootnoteOffset;
       }
    }
 
-   private static RenderOptions? _plainAltOptions;
+   private static readonly RenderOptions _plainAltOptions = CreatePlainAltOptions();
 
    private static RenderOptions CreatePlainAltOptions()
    {
       var plain = RenderOptions.PlainDefault;
       plain.AddBlockNewLines = false;
       plain.EnableVariables = true;
+      plain.IsMetadataPlainRender = true;
       return plain;
    }
 
-   private static int FindSingleStructuralParagraph(ReadOnlySpan<MarkdownNode> nodes, int firstChildIdx)
+   private static bool TryRenderInlineUnwrapped<TData>(
+      MarkdownContext<TData> subContext,
+      ReadOnlySpan<char> span,
+      ReadOnlySpan<MarkdownNode> nodes,
+      ref TextWriterIndentSlim writer,
+      RenderOptions options,
+      bool isMetadataOnly)
    {
-      var foundParaIdx = -1;
-      var childIdx = firstChildIdx;
+      if (!isMetadataOnly && subContext.HasOrderedFootnotes)
+      {
+         return false;
+      }
+
+      var structuralCount = 0;
+      var childIdx = nodes[0].FirstChildIndex;
       while (childIdx != -1)
       {
          ref readonly var child = ref nodes[childIdx];
-         if (child.Type == NodeType.LinkReferenceDefinition)
+         if (child.Type is NodeType.LinkReferenceDefinition or NodeType.FootnoteDefinition)
          {
             childIdx = child.NextSiblingIndex;
             continue;
          }
 
-         if (child.Type == NodeType.Paragraph && foundParaIdx == -1)
+         if (child.Type is NodeType.Paragraph or NodeType.Header)
          {
-            foundParaIdx = childIdx;
+            structuralCount++;
             childIdx = child.NextSiblingIndex;
             continue;
          }
 
-         return -1;
+         return false;
       }
 
-      return foundParaIdx;
+      if (structuralCount == 0)
+      {
+         return false;
+      }
+
+      var separator = isMetadataOnly ? " " : "\n";
+      var renderedAny = false;
+      childIdx = nodes[0].FirstChildIndex;
+
+      while (childIdx != -1)
+      {
+         ref readonly var child = ref nodes[childIdx];
+         if (child.Type is NodeType.Paragraph or NodeType.Header)
+         {
+            if (renderedAny)
+            {
+               writer.Write(separator);
+            }
+
+            child.RenderChildren(subContext, span, nodes, ref writer, options);
+            renderedAny = true;
+         }
+
+         childIdx = child.NextSiblingIndex;
+      }
+
+      return true;
    }
 }

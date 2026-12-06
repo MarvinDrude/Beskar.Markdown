@@ -42,6 +42,19 @@ public sealed class ParserOptions
       }
    } = 8;
 
+   public int MaxTableColumns
+   {
+      get;
+      init
+      {
+         if (value is < 1 or > 1_024)
+         {
+            throw new ArgumentOutOfRangeException(nameof(value), "Max table columns must be between 1 and 1024.");
+         }
+         field = value;
+      }
+   } = 128;
+
    public bool ParseFrontMatter { get; init; }
 
    public bool ParseFrontMatterKeyValues { get; init; } = true;

@@ -19,6 +19,9 @@ public sealed class PlainDocumentRenderer : INodeRenderer
       RenderOptions options)
    {
       current.RenderChildren(context, rawText, nodes, ref writer, options);
-      FootnoteRenderHelper.RenderPlainFootnotes(context, rawText, nodes, ref writer, options);
+      if (!options.IsMetadataPlainRender)
+      {
+         FootnoteRenderHelper.RenderPlainFootnotes(context, rawText, nodes, ref writer, options);
+      }
    }
 }

@@ -177,7 +177,9 @@ public sealed class MathInlineParser : IInlineParser
 
       if (contentEnd <= contentStart)
       {
-         return false;
+         parser.AddInlineNode(ref arena, parentIndex, NodeType.Text, state.GlobalOffset, closeIdx + 2);
+         state.Advance(closeIdx + 2);
+         return true;
       }
 
       var node = MarkdownNode.Create(

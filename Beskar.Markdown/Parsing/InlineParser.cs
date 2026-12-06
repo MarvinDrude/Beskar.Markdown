@@ -25,6 +25,9 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
    private uint _failedLineFlags;
    private uint _failedBlockFlags;
    private int _bracketBottom;
+   private int _inlineNestingDepth;
+
+   internal const int MaxInlineNestingDepth = 64;
 
    internal const uint FailedLineMarked = 1u << 0;
    internal const uint FailedLineInserted = 1u << 1;
@@ -47,6 +50,8 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
 
    internal readonly int DelimiterCount => _hasDelimiters ? _delimiters.Position : 0;
    internal readonly int BracketCount => _hasBrackets ? _brackets.Position : 0;
+   internal readonly int CurrentInlineNestingDepth => _inlineNestingDepth;
+   internal readonly bool IsTopBracketImage => HasOpenBrackets && _brackets.WrittenSpan[_brackets.Position - 1].IsImage;
 
    public static void ParseAll(
       ReadOnlySpan<char> rawText,
@@ -292,10 +297,10 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       _pendingTextLength = 0;
 
       var lineSpan = _rawText.Slice(start, length);
-      var trailingSpaces = SpanUtils.CountTrailingSpaces(lineSpan);
 
       if (!isLastLine)
       {
+         var trailingSpaces = SpanUtils.CountTrailingSpaces(lineSpan);
          if (trailingSpaces > 0 && SpanUtils.IsHardBreak(lineSpan))
          {
             var textLen = length - trailingSpaces;
@@ -307,14 +312,30 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
             return;
          }
       }
-      else if (trailingSpaces > 0)
+      else
       {
-         var textLen = length - trailingSpaces;
-         if (textLen > 0)
+         var trailingWhitespace = 0;
+         for (var i = lineSpan.Length - 1; i >= 0; i--)
          {
-            arena.AddChild(parentIndex, NodeType.Text, new TextSpan(start, textLen));
+            if (lineSpan[i] is ' ' or '\t')
+            {
+               trailingWhitespace++;
+            }
+            else
+            {
+               break;
+            }
          }
-         return;
+
+         if (trailingWhitespace > 0)
+         {
+            var textLen = length - trailingWhitespace;
+            if (textLen > 0)
+            {
+               arena.AddChild(parentIndex, NodeType.Text, new TextSpan(start, textLen));
+            }
+            return;
+         }
       }
 
       arena.AddChild(parentIndex, NodeType.Text, new TextSpan(start, length));
@@ -322,19 +343,22 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
 
    /// <summary>
    /// CommonMark O(N) emphasis delimiter resolution from <paramref name="stackBottom"/> upward.
+   /// Returns the maximum nesting depth produced by matched delimiters in this call.
    /// </summary>
-   internal void ProcessDelimiters(ref MarkdownNodeArena arena, int parentIndex, int stackBottom)
+   internal int ProcessDelimiters(ref MarkdownNodeArena arena, int parentIndex, int stackBottom)
    {
       if (!_hasDelimiters)
       {
-         return;
+         return 0;
       }
 
       var delimiterCount = _delimiters.Position;
       if (delimiterCount <= stackBottom)
       {
-         return;
+         return 0;
       }
+
+      var maxProducedDepth = 0;
 
       // 12 slots: [marker: 0='*', 1='_'] * [closer.OriginalLength % 3: 0..2] * [closer.CanOpen: 0..1]
       Span<int> openersBottom = stackalloc int[12];
@@ -345,6 +369,13 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
          ref var closer = ref _delimiters.GetReference(i);
          if (!closer.Active || !closer.CanClose)
          {
+            continue;
+         }
+
+         var maxBetweenDepth = closer.InnerDepth;
+         if (_inlineNestingDepth + maxBetweenDepth >= MaxInlineNestingDepth)
+         {
+            closer.Active = false;
             continue;
          }
 
@@ -363,6 +394,14 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
 
             if (!opener.Active || !opener.CanOpen || opener.Marker != closerMarker)
             {
+               if (opener.InnerDepth > maxBetweenDepth)
+               {
+                  maxBetweenDepth = opener.InnerDepth;
+                  if (_inlineNestingDepth + maxBetweenDepth >= MaxInlineNestingDepth)
+                  {
+                     break;
+                  }
+               }
                continue;
             }
 
@@ -372,8 +411,32 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
                if ((opener.OriginalLength + closerOrigLen) % 3 == 0
                    && (opener.OriginalLength % 3 != 0 || closerOrigLen % 3 != 0))
                {
+                  if (opener.InnerDepth > maxBetweenDepth)
+                  {
+                     maxBetweenDepth = opener.InnerDepth;
+                     if (_inlineNestingDepth + maxBetweenDepth >= MaxInlineNestingDepth)
+                     {
+                        break;
+                     }
+                  }
                   continue;
                }
+            }
+
+            var candidateInnerDepth = Math.Max(maxBetweenDepth, opener.InnerDepth);
+            if (_inlineNestingDepth + candidateInnerDepth >= MaxInlineNestingDepth)
+            {
+               if (_inlineNestingDepth + opener.InnerDepth >= MaxInlineNestingDepth)
+               {
+                  opener.Active = false;
+               }
+               break;
+            }
+
+            var newDepth = candidateInnerDepth + 1;
+            if (newDepth > maxProducedDepth)
+            {
+               maxProducedDepth = newDepth;
             }
 
             matched = true;
@@ -452,6 +515,8 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
                _delimiters.GetReference(k).Active = false;
             }
 
+            opener.InnerDepth = newDepth;
+            closer.InnerDepth = newDepth;
             opener.Length -= consumed;
             closer.Length -= consumed;
 
@@ -484,6 +549,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       }
 
       _delimiters.Position = stackBottom;
+      return maxProducedDepth;
    }
 
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -517,6 +583,12 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
 
       FlushPendingText(ref arena);
 
+      if (_inlineNestingDepth >= MaxInlineNestingDepth)
+      {
+         arena.AddChild(parentIndex, NodeType.Text, new TextSpan(start, length));
+         return;
+      }
+
       var savedParent = _pendingParentIndex;
       var savedStart = _pendingTextStart;
       var savedLength = _pendingTextLength;
@@ -531,6 +603,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       _failedLineFlags = 0;
       _pendingParentIndex = -1;
       _pendingTextLength = 0;
+      _inlineNestingDepth++;
 
       var span = _rawText.Slice(start, length);
       var state = new InlineState<TData>(context, _rawText, span, start)
@@ -544,6 +617,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       ProcessState(ref state, parentIndex, ref arena, options, isLastLine: true, handleLineEndingWhitespace: false);
       ProcessDelimiters(ref arena, parentIndex, savedDelimiterBottom);
 
+      _inlineNestingDepth--;
       if (_hasBrackets) _brackets.Position = savedBracketCount;
       _bracketBottom = savedBracketBottom;
       _failedBacktickMask = savedFailedBacktickMask;
@@ -586,11 +660,34 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
    }
 
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-   internal void PopBracket()
+   internal void PopBracket(int completedDepth = 0)
    {
       if (_hasBrackets && _brackets.Position > _bracketBottom)
       {
+         var popped = _brackets.WrittenSpan[_brackets.Position - 1];
          _brackets.Position--;
+
+         var propagatedDepth = Math.Max(popped.InnerDepth, completedDepth);
+         if (propagatedDepth > 0)
+         {
+            if (_brackets.Position > _bracketBottom)
+            {
+               ref var parent = ref _brackets.GetReference(_brackets.Position - 1);
+               if (propagatedDepth > parent.InnerDepth)
+               {
+                  parent.InnerDepth = propagatedDepth;
+               }
+            }
+
+            if (_hasDelimiters && popped.DelimiterIndex > 0 && popped.DelimiterIndex <= _delimiters.Position)
+            {
+               ref var prevDelim = ref _delimiters.GetReference(popped.DelimiterIndex - 1);
+               if (propagatedDepth > prevDelim.InnerDepth)
+               {
+                  prevDelim.InnerDepth = propagatedDepth;
+               }
+            }
+         }
       }
    }
 

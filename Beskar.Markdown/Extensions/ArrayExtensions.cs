@@ -24,24 +24,41 @@ public static class ArrayExtensions
       
       public void WriteDebugString(ReadOnlySpan<char> rawText, ref TextWriterIndentSlim writer, int nodeIndex)
       {
-         while ((uint)nodeIndex < (uint)nodes.Length)
+         WriteDebugStringCore(nodes, rawText, ref writer, nodeIndex, 0);
+      }
+   }
+
+   private const int MaxDebugTraversalDepth = 128;
+
+   private static void WriteDebugStringCore(
+      MarkdownNode[] nodes,
+      ReadOnlySpan<char> rawText,
+      ref TextWriterIndentSlim writer,
+      int nodeIndex,
+      int depth)
+   {
+      if (depth > MaxDebugTraversalDepth)
+      {
+         return;
+      }
+
+      while ((uint)nodeIndex < (uint)nodes.Length)
+      {
+         var node = nodes[nodeIndex];
+
+         var textSnippet = node.TextSpan.Slice(rawText).ToString()
+            .Replace("\r\n", "\\n").Replace("\n", "\\n");
+
+         writer.WriteLineInterpolated($"└─ [{nodeIndex}] {node.Type} (\"{textSnippet}\")");
+
+         if (node.FirstChildIndex != -1)
          {
-            var node = nodes[nodeIndex];
-
-            var textSnippet = node.TextSpan.Slice(rawText).ToString()
-               .Replace("\r\n", "\\n").Replace("\n", "\\n");
-
-            writer.WriteLineInterpolated($"└─ [{nodeIndex}] {node.Type} (\"{textSnippet}\")");
-
-            if (node.FirstChildIndex != -1)
-            {
-               writer.UpIndent();
-               nodes.WriteDebugString(rawText, ref writer, node.FirstChildIndex);
-               writer.DownIndent();
-            }
-
-            nodeIndex = node.NextSiblingIndex;
+            writer.UpIndent();
+            WriteDebugStringCore(nodes, rawText, ref writer, node.FirstChildIndex, depth + 1);
+            writer.DownIndent();
          }
+
+         nodeIndex = node.NextSiblingIndex;
       }
    }
 }

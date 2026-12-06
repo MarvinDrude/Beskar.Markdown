@@ -76,6 +76,12 @@ public sealed class LinkParser : IInlineParser
          return false;
       }
 
+      if (parser.CurrentInlineNestingDepth + bracket.InnerDepth >= InlineParser<TData>.MaxInlineNestingDepth)
+      {
+         parser.PopBracket();
+         return false;
+      }
+
       var remaining = state.RemainingText;
       var hasNextLineFragment = state.CurrentLineNodeIndex != -1
          && arena.GetReadOnlyRef(state.CurrentLineNodeIndex).NextSiblingIndex != -1;
@@ -215,9 +221,10 @@ public sealed class LinkParser : IInlineParser
       arena.GetRef(parentIndex).LastChildIndex = bracketNodeIndex;
 
       // Resolve emphasis strictly inside this link/image subtree
-      parser.ProcessDelimiters(ref arena, bracketNodeIndex, bracket.DelimiterIndex);
+      var innerDelimDepth = parser.ProcessDelimiters(ref arena, bracketNodeIndex, bracket.DelimiterIndex);
+      var completedDepth = Math.Max(bracket.InnerDepth, innerDelimDepth) + 1;
 
-      parser.PopBracket();
+      parser.PopBracket(completedDepth);
       if (!bracket.IsImage)
       {
          // CommonMark §6.3: links may not contain other links

@@ -17,6 +17,11 @@ public sealed class PlainHtmlBlockRenderer : INodeRenderer
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
+      if (options.IsMetadataPlainRender)
+      {
+         return;
+      }
+
       HtmlBlockRenderHelper.WriteHtmlBlock(rawText, ref writer, in current, nodes, options.AddBlockNewLines);
    }
 }

@@ -77,13 +77,10 @@ public sealed class MathBlockParser : IBlockParser
          return -1;
       }
 
-      // Reject lines like "$$a$$ and $$b$$" where an earlier closing fence exists inside the content
-      for (var k = restStart; k + 1 < closeEnd; k++)
+      // Reject lines like "$$a$$ and $$b$$" where an earlier closing fence (>= fenceCount '$'s) exists inside the content
+      if (HasInteriorClosingFence(rawLine, restStart, closeEnd, fenceCount))
       {
-         if (rawLine[k] == '$' && rawLine[k + 1] == '$' && !IsEscaped(rawLine, k))
-         {
-            return -1;
-         }
+         return -1;
       }
 
       var contentStart = restStart;
@@ -162,15 +159,40 @@ public sealed class MathBlockParser : IBlockParser
          return false;
       }
 
-      for (var k = restStart; k + 1 < closeEnd; k++)
+      if (HasInteriorClosingFence(rawLine, restStart, closeEnd, fenceCount))
       {
-         if (rawLine[k] == '$' && rawLine[k + 1] == '$' && !IsEscaped(rawLine, k))
-         {
-            return false;
-         }
+         return false;
       }
 
       return true;
+   }
+
+   private static bool HasInteriorClosingFence(ReadOnlySpan<char> rawLine, int start, int end, int fenceCount)
+   {
+      var k = start;
+      while (k < end)
+      {
+         if (rawLine[k] == '$' && !IsEscaped(rawLine, k))
+         {
+            var run = 1;
+            while (k + run < end && rawLine[k + run] == '$')
+            {
+               run++;
+            }
+
+            if (run >= fenceCount)
+            {
+               return true;
+            }
+
+            k += run;
+            continue;
+         }
+
+         k++;
+      }
+
+      return false;
    }
 
    public bool CanContinue<TData>(

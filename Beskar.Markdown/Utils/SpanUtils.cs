@@ -157,8 +157,7 @@ public static class SpanUtils
       var count = 0;
       for (var i = span.Length - 1; i >= 0; i--)
       {
-         var c = span[i];
-         if (c is ' ' or '\t')
+         if (span[i] == ' ')
          {
             count++;
          }

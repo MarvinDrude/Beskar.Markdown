@@ -66,7 +66,12 @@ internal ref struct FragmentTextBuilder(Span<char> initialChars, Span<FragmentRa
       for (var i = 0; i < _rangeCount; i++)
       {
          var r = _ranges[i];
-         if (logicalIndex >= r.LogicalStart && logicalIndex <= r.LogicalStart + r.Length)
+         if (logicalIndex < r.LogicalStart)
+         {
+            return i > 0 ? i - 1 : 0;
+         }
+
+         if (logicalIndex <= r.LogicalStart + r.Length)
          {
             return i;
          }
@@ -79,7 +84,8 @@ internal ref struct FragmentTextBuilder(Span<char> initialChars, Span<FragmentRa
    {
       var idx = FindFragmentIndex(logicalIndex);
       var r = _ranges[idx];
-      return r.GlobalStart + (logicalIndex - r.LogicalStart);
+      var rel = Math.Clamp(logicalIndex - r.LogicalStart, 0, r.Length);
+      return r.GlobalStart + rel;
    }
 
    public readonly bool TryMapSingleLineRange(int logicalStart, int length, out int globalStart)

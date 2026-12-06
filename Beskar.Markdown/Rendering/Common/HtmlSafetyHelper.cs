@@ -255,8 +255,8 @@ internal static class HtmlSafetyHelper
          return false;
       }
 
-      Span<char> prefix = stackalloc char[16];
-      var prefixLen = NormalizeForSchemeCheck(rawUrl, processEscapes, prefix);
+      Span<char> prefix = stackalloc char[64];
+      var prefixLen = NormalizeForSchemeCheck(rawUrl, processEscapes, prefix, out var nextRawIndex);
       if (prefixLen == 0)
       {
          return false;
@@ -269,6 +269,7 @@ internal static class HtmlSafetyHelper
          return false;
       }
 
+      var sawPathDelimiter = false;
       for (var i = 0; i < p.Length; i++)
       {
          var c = p[i];
@@ -279,8 +280,14 @@ internal static class HtmlSafetyHelper
 
          if (c is '/' or '?' or '#')
          {
+            sawPathDelimiter = true;
             break;
          }
+      }
+
+      if (!sawPathDelimiter && nextRawIndex < rawUrl.Length && HasSchemeColonBeforePathDelimiter(rawUrl[nextRawIndex..], processEscapes))
+      {
+         return false;
       }
 
       var normalizedBase = baseUrl.EndsWith('/') || baseUrl.Contains('?') || baseUrl.Contains('#')
@@ -293,7 +300,8 @@ internal static class HtmlSafetyHelper
       }
 
       var relativeStr = DecodeUrlIfNeeded(rawUrl, processEscapes);
-      if (!Uri.TryCreate(baseUri, relativeStr, out var combined))
+      if (!Uri.TryCreate(baseUri, relativeStr, out var combined)
+          || !combined.Scheme.Equals(baseUri.Scheme, StringComparison.OrdinalIgnoreCase))
       {
          return false;
       }
@@ -304,7 +312,14 @@ internal static class HtmlSafetyHelper
 
    private static string DecodeUrlIfNeeded(ReadOnlySpan<char> rawUrl, bool processEscapes)
    {
-      if (!processEscapes || rawUrl.IndexOfAny('\\', '&') == -1)
+      if (!processEscapes)
+      {
+         return rawUrl.IndexOf('\0') == -1
+            ? rawUrl.ToString()
+            : ReplaceNulCharacters(rawUrl);
+      }
+
+      if (rawUrl.IndexOfAny('\\', '&', '\0') == -1)
       {
          return rawUrl.ToString();
       }
@@ -327,6 +342,10 @@ internal static class HtmlSafetyHelper
                writer.Write(decoded);
                i += consumed - 1;
             }
+            else if (c == '\0')
+            {
+               writer.Write("\uFFFD");
+            }
             else
             {
                singleChar[0] = c;
@@ -334,6 +353,20 @@ internal static class HtmlSafetyHelper
             }
          }
 
+         return writer.ToString();
+      }
+      finally
+      {
+         writer.Dispose();
+      }
+   }
+
+   private static string ReplaceNulCharacters(ReadOnlySpan<char> text)
+   {
+      var writer = new TextWriterIndentSlim(stackalloc char[Math.Clamp(text.Length, 32, 256)], stackalloc char[1]);
+      try
+      {
+         writer.WriteNullSafe(text);
          return writer.ToString();
       }
       finally
@@ -459,7 +492,7 @@ internal static class HtmlSafetyHelper
       }
 
       // GFM §6.11: must be followed by HTML whitespace (including form feed), '>', '/', or end of text
-      if (i < text.Length && !HtmlTagUtils.IsHtmlWhitespace(text[i]) && text[i] is not ('>' or '/'))
+      if (i < text.Length && text[i] is not (' ' or '\t' or '\n' or '\r' or '\f' or '>' or '/'))
       {
          return false;
       }

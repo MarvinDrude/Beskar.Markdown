@@ -21,14 +21,22 @@ public sealed class PlainImageRenderer : INodeRenderer
       WriteAltText(context, rawText, ref writer, current.FirstChildIndex, nodes, options);
    }
 
+   private const int MaxAltTraversalDepth = 128;
+
    private static void WriteAltText<TData>(
       MarkdownContext<TData> context,
       ReadOnlySpan<char> rawText,
       ref TextWriterIndentSlim writer,
       int childIndex,
       ReadOnlySpan<MarkdownNode> nodes,
-      RenderOptions options)
+      RenderOptions options,
+      int depth = 0)
    {
+      if (depth > MaxAltTraversalDepth)
+      {
+         return;
+      }
+
       while (childIndex != -1)
       {
          ref readonly var child = ref nodes[childIndex];
@@ -63,6 +71,10 @@ public sealed class PlainImageRenderer : INodeRenderer
                      {
                         VariableRenderHelper.RenderPlainMarkdown(context, value, ref writer, options);
                      }
+                     else if (child.VariableFormat == VariableFormat.Html && !options.DisableHtml)
+                     {
+                        VariableRenderHelper.WriteStrippedHtml(value.AsSpan(), ref writer);
+                     }
                      else
                      {
                         writer.WriteNullSafe(value.AsSpan());
@@ -75,7 +87,7 @@ public sealed class PlainImageRenderer : INodeRenderer
                writer.Write("\n");
                break;
             default:
-               WriteAltText(context, rawText, ref writer, child.FirstChildIndex, nodes, options);
+               WriteAltText(context, rawText, ref writer, child.FirstChildIndex, nodes, options, depth + 1);
                break;
          }
 

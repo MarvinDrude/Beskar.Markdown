@@ -41,6 +41,13 @@ public sealed class TableParser : IBlockParser
       }
 
       var columnCount = tableSnapshot.TableColumnCount;
+      var maxCells = Math.Max(16_384, state.FullText.Length * 4);
+      if (state.Context.TotalTableCells + columnCount > maxCells)
+      {
+         return false;
+      }
+
+      state.Context.TotalTableCells += columnCount;
       var alignments = tableSnapshot.TableAlignments;
 
       var rowIndex = arena.AddChild(bodyIndex, NodeType.TableRow);
@@ -64,6 +71,7 @@ public sealed class TableParser : IBlockParser
       int parentIndex,
       ref MarkdownNodeArena arena,
       ReadOnlySpan<char> sourceText,
+      int maxTableColumns,
       out int tableIndex)
    {
       tableIndex = -1;
@@ -73,7 +81,13 @@ public sealed class TableParser : IBlockParser
       }
 
       var delimiterLine = state.RawLine[state.FirstNonSpaceIndex..];
-      if (!TableUtils.IsDelimiterRow(delimiterLine, out var columnCount))
+      if (!TableUtils.IsDelimiterRow(delimiterLine, out var columnCount) || columnCount > maxTableColumns)
+      {
+         return false;
+      }
+
+      var maxCells = Math.Max(16_384, sourceText.Length * 4);
+      if (state.Context.TotalTableCells + columnCount > maxCells)
       {
          return false;
       }
@@ -98,6 +112,7 @@ public sealed class TableParser : IBlockParser
          return false;
       }
 
+      state.Context.TotalTableCells += columnCount;
       var alignments = TableUtils.ParseAlignments(delimiterLine);
 
       var prevChildIndex = -1;
@@ -182,7 +197,9 @@ public sealed class TableParser : IBlockParser
 
       if (c is '*' or '-' or '+' || char.IsAsciiDigit(c))
       {
-         if (ListUtils.IsListMarker(ref state, out _, out _, out _))
+         if (ListUtils.IsListMarker(ref state, out _, out var markerEnd, out var orderedNumber)
+             && (orderedNumber == -1 || orderedNumber == 1)
+             && !CharClassifier.IsBlankSpan(state.RawLine[markerEnd..]))
          {
             return true;
          }

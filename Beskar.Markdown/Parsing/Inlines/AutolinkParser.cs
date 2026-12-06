@@ -30,6 +30,7 @@ public sealed class AutolinkParser : IInlineParser
 
       var nodeIndex = arena.Add(in node);
       parser.LinkInlineNode(ref arena, parentIndex, nodeIndex);
+      parser.DeactivateLinkOpeners();
 
       state.Advance(length);
       return true;

@@ -1,3 +1,4 @@
+using System.Buffers;
 using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
 
@@ -48,52 +49,91 @@ internal static class FootnoteProcessor
       ref MarkdownNodeArena arena,
       Dictionary<int, int> defToEntryIndex)
    {
-      var childIdx = arena.GetReadOnlyRef(containerIndex).FirstChildIndex;
-      while (childIdx != -1)
+      var firstChild = arena.GetReadOnlyRef(containerIndex).FirstChildIndex;
+      if (firstChild == -1)
       {
-         ref var child = ref arena.GetRef(childIdx);
-         var nextSibling = child.NextSiblingIndex;
+         return;
+      }
 
-         if (child.Type == NodeType.FootnoteDefinition)
+      Span<int> inlineStack = stackalloc int[64];
+      int[]? rented = null;
+      var stack = inlineStack;
+      var top = 0;
+
+      try
+      {
+         stack[top++] = firstChild;
+
+         while (top > 0)
          {
-            if (skipFootnoteDefinitions)
+            var childIdx = stack[top - 1];
+            ref var child = ref arena.GetRef(childIdx);
+            var nextSibling = child.NextSiblingIndex;
+
+            if (nextSibling != -1)
             {
-               childIdx = nextSibling;
+               stack[top - 1] = nextSibling;
+            }
+            else
+            {
+               top--;
+            }
+
+            if (child.Type == NodeType.FootnoteDefinition)
+            {
+               if (skipFootnoteDefinitions)
+               {
+                  continue;
+               }
+            }
+            else if (child.Type == NodeType.Image)
+            {
                continue;
             }
-         }
-         else if (child.Type == NodeType.Image)
-         {
-            childIdx = nextSibling;
-            continue;
-         }
-         else if (child.Type == NodeType.FootnoteReference)
-         {
-            var defIndex = child.FootnoteDefNodeIndex;
-            if (!defToEntryIndex.TryGetValue(defIndex, out var entryIdx))
+            else if (child.Type == NodeType.FootnoteReference)
             {
-               var ordered = context.OrderedFootnotes;
-               entryIdx = ordered.Count;
-               var label = arena.GetReadOnlyRef(defIndex).TextSpan.Slice(sourceText).ToString();
-               ordered.Add(new FootnoteEntry(context.FootnoteIdOffset + entryIdx + 1, defIndex, label));
-               defToEntryIndex[defIndex] = entryIdx;
+               var defIndex = child.FootnoteDefNodeIndex;
+               if (!defToEntryIndex.TryGetValue(defIndex, out var entryIdx))
+               {
+                  var ordered = context.OrderedFootnotes;
+                  entryIdx = ordered.Count;
+                  var label = arena.GetReadOnlyRef(defIndex).TextSpan.Slice(sourceText).ToString();
+                  ordered.Add(new FootnoteEntry(context.FootnoteIdOffset + entryIdx + 1, defIndex, label));
+                  defToEntryIndex[defIndex] = entryIdx;
+               }
+
+               var entry = context.OrderedFootnotes[entryIdx];
+               entry.ReferenceCount++;
+               child.FootnoteOrder = entry.Order;
+               child.FootnoteRefOccurrence = entry.ReferenceCount;
+               continue;
             }
 
-            var entry = context.OrderedFootnotes[entryIdx];
-            entry.ReferenceCount++;
-            child.FootnoteOrder = entry.Order;
-            child.FootnoteRefOccurrence = entry.ReferenceCount;
+            if (child.FirstChildIndex != -1)
+            {
+               if (top >= stack.Length)
+               {
+                  var nextPool = ArrayPool<int>.Shared.Rent(stack.Length * 2);
+                  stack[..top].CopyTo(nextPool);
+                  if (rented is not null)
+                  {
+                     ArrayPool<int>.Shared.Return(rented);
+                  }
 
-            childIdx = nextSibling;
-            continue;
+                  rented = nextPool;
+                  stack = rented;
+               }
+
+               stack[top++] = child.FirstChildIndex;
+            }
          }
-
-         if (child.FirstChildIndex != -1)
+      }
+      finally
+      {
+         if (rented is not null)
          {
-            CollectReferences(childIdx, skipFootnoteDefinitions, sourceText, context, ref arena, defToEntryIndex);
+            ArrayPool<int>.Shared.Return(rented);
          }
-
-         childIdx = nextSibling;
       }
    }
 }

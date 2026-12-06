@@ -130,7 +130,7 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
                return -1;
             }
 
-            if (!TryAppendNextContainerLine(ref builder, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes))
+            if (!TryAppendNextContainerLine(ref builder, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes, allowLazy: true))
             {
                return -1;
             }
@@ -153,7 +153,7 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
          // Phase 2: Parse destination (same line or at most one container-continued line below)
          if (i >= builder.Length)
          {
-            if (!TryAppendNextContainerLine(ref builder, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes))
+            if (!TryAppendNextContainerLine(ref builder, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes, allowLazy: true))
             {
                return -1;
             }
@@ -180,7 +180,7 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
          if (i >= builder.Length)
          {
             var endWithoutNextLineTitle = i;
-            if (TryAppendNextContainerLine(ref builder, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes))
+            if (TryAppendNextContainerLine(ref builder, ref rawPos, state.Context, fullText, in openBlocks, containerCount, nodes, allowLazy: false))
             {
                var titleLineStart = i;
                LinkScanUtils.SkipLineEndingAndIndent(builder.Text, ref titleLineStart);
@@ -299,7 +299,7 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
             scan++;
          }
 
-         if (!TryAppendNextContainerLine(ref builder, ref rawPos, context, fullText, in openBlocks, containerCount, nodes))
+         if (!TryAppendNextContainerLine(ref builder, ref rawPos, context, fullText, in openBlocks, containerCount, nodes, allowLazy: false))
          {
             return false;
          }
@@ -313,7 +313,8 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
       ReadOnlySpan<char> fullText,
       scoped in OpenBlockStack openBlocks,
       int containerCount,
-      ReadOnlySpan<MarkdownNode> nodes)
+      ReadOnlySpan<MarkdownNode> nodes,
+      bool allowLazy)
    {
       if (rawPos >= fullText.Length)
       {
@@ -346,7 +347,7 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
 
       rawPos = lineEnd;
       var probe = new LineState<TData>(context, fullText, fullText[lineStart..lineEnd], lineStart);
-      if (!TryContinueContainers(ref probe, in openBlocks, containerCount, nodes))
+      if (!TryContinueContainers(ref probe, in openBlocks, containerCount, nodes, allowLazy))
       {
          return false;
       }
@@ -364,8 +365,14 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
       scoped ref LineState<TData> probe,
       scoped in OpenBlockStack openBlocks,
       int containerCount,
-      ReadOnlySpan<MarkdownNode> nodes)
+      ReadOnlySpan<MarkdownNode> nodes,
+      bool allowLazy)
    {
+      if (probe.IsBlank)
+      {
+         return false;
+      }
+
       for (var level = 1; level < containerCount; level++)
       {
          var nodeIdx = openBlocks[level];
@@ -374,41 +381,56 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
          switch (node.Type)
          {
             case NodeType.BlockQuote:
-               if (probe.IsBlank || probe.LeadingSpaces >= 4 || probe.FirstChar != '>')
+               if (probe.LeadingSpaces < 4 && probe.FirstChar == '>')
                {
-                  return false;
-               }
+                  probe.Slice(probe.FirstNonSpaceIndex + 1);
+                  if (!probe.RawLine.IsEmpty && probe.RawLine[0] is ' ' or '\t')
+                  {
+                     probe.SliceIndentation(1);
+                  }
 
-               probe.Slice(probe.FirstNonSpaceIndex + 1);
-               if (!probe.RawLine.IsEmpty && probe.RawLine[0] is ' ' or '\t')
+                  if (probe.IsBlank)
+                  {
+                     return false;
+                  }
+               }
+               else
                {
-                  probe.SliceIndentation(1);
+                  return allowLazy && !probe.IsBlank;
                }
                break;
 
             case NodeType.List:
-               if (!probe.IsBlank && probe.LeadingSpaces == 0)
+               if (probe.LeadingSpaces == 0)
                {
-                  return false;
+                  return allowLazy && !probe.IsBlank;
                }
                break;
 
             case NodeType.ListItem:
-               if (probe.IsBlank || probe.LeadingSpaces < node.ListIndent)
+               if (probe.LeadingSpaces < node.ListIndent)
                {
-                  return false;
+                  return allowLazy && !probe.IsBlank;
                }
 
                probe.SliceIndentation(node.ListIndent);
-               break;
-
-            case NodeType.FootnoteDefinition:
-               if (probe.IsBlank || probe.LeadingSpaces < 4)
+               if (probe.IsBlank)
                {
                   return false;
                }
+               break;
+
+            case NodeType.FootnoteDefinition:
+               if (probe.LeadingSpaces < 4)
+               {
+                  return allowLazy && !probe.IsBlank;
+               }
 
                probe.SliceIndentation(4);
+               if (probe.IsBlank)
+               {
+                  return false;
+               }
                break;
 
             case NodeType.CustomContainer:
@@ -715,6 +737,30 @@ public sealed class LinkReferenceDefinitionParser : IBlockParser
          if (ListUtils.IsListMarker(ref copy, out _, out var markerEnd, out var orderedNumber)
              && (orderedNumber == -1 || orderedNumber == 1)
              && !CharClassifier.IsBlankSpan(copy.RawLine[markerEnd..]))
+         {
+            return true;
+         }
+      }
+
+      var options = line.Context.ParserOptions;
+      if (options is not null)
+      {
+         if (c == ':' && options.EnableCustomContainers && CustomContainerParser.IsContainerStart(in line))
+         {
+            return true;
+         }
+
+         if (c == '$' && options.EnableMathematics && MathBlockParser.IsMathBlockStart(in line))
+         {
+            return true;
+         }
+
+         if (c == '[' && options.EnableFootnotes && FootnoteDefinitionParser.IsFootnoteDefinitionStart(in line))
+         {
+            return true;
+         }
+
+         if (c == '{' && options.EnableVariables && VariableBlockParser.IsVariableBlockStart(in line))
          {
             return true;
          }

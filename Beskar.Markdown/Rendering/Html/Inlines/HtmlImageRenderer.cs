@@ -47,14 +47,22 @@ public sealed class HtmlImageRenderer : INodeRenderer
       writer.Write("/>");
    }
 
+   private const int MaxAltTraversalDepth = 128;
+
    private static void WriteAltText<TData>(
       MarkdownContext<TData> context,
       ReadOnlySpan<char> rawText,
       ref TextWriterIndentSlim writer,
       int childIndex,
       ReadOnlySpan<MarkdownNode> nodes,
-      RenderOptions options)
+      RenderOptions options,
+      int depth = 0)
    {
+      if (depth > MaxAltTraversalDepth)
+      {
+         return;
+      }
+
       while (childIndex != -1)
       {
          ref readonly var child = ref nodes[childIndex];
@@ -90,6 +98,10 @@ public sealed class HtmlImageRenderer : INodeRenderer
                      {
                         WriteMarkdownAltVariable(context, value, ref writer, options);
                      }
+                     else if (child.VariableFormat == VariableFormat.Html && !options.DisableHtml)
+                     {
+                        WriteStrippedHtmlAltVariable(value.AsSpan(), ref writer);
+                     }
                      else
                      {
                         writer.WriteMarkdownHtmlEncoded(value.AsSpan(), encodeApostrophe: false);
@@ -102,11 +114,31 @@ public sealed class HtmlImageRenderer : INodeRenderer
                writer.Write("\n");
                break;
             default:
-               WriteAltText(context, rawText, ref writer, child.FirstChildIndex, nodes, options);
+               WriteAltText(context, rawText, ref writer, child.FirstChildIndex, nodes, options, depth + 1);
                break;
          }
 
          childIndex = child.NextSiblingIndex;
+      }
+   }
+
+   private static void WriteStrippedHtmlAltVariable(ReadOnlySpan<char> html, ref TextWriterIndentSlim writer)
+   {
+      if (html.IndexOf('<') == -1)
+      {
+         writer.WriteMarkdownHtmlEncoded(html, encodeApostrophe: false);
+         return;
+      }
+
+      var strippedWriter = new TextWriterIndentSlim(stackalloc char[Math.Clamp(html.Length, 32, 256)], stackalloc char[1]);
+      try
+      {
+         VariableRenderHelper.WriteStrippedHtml(html, ref strippedWriter);
+         writer.WriteMarkdownHtmlEncoded(strippedWriter.WrittenSpan, encodeApostrophe: false);
+      }
+      finally
+      {
+         strippedWriter.Dispose();
       }
    }
 

@@ -48,11 +48,20 @@ public sealed class ParagraphParser : IBlockParser
       int paragraphIndex,
       ref MarkdownNodeArena arena)
    {
-      var trailingSpaces = SpanUtils.CountTrailingSpaces(state.RawLine);
-      if (trailingSpaces > 0 && SpanUtils.IsHardBreak(state.RawLine))
+      var trailingSpaces = 0;
+      if (!SpanUtils.IsHardBreak(state.RawLine))
       {
-         // Preserve spaces for the inline parser to emit a LineBreak
-         trailingSpaces = 0;
+         for (var i = state.RawLine.Length - 1; i >= state.FirstNonSpaceIndex; i--)
+         {
+            if (state.RawLine[i] is ' ' or '\t')
+            {
+               trailingSpaces++;
+            }
+            else
+            {
+               break;
+            }
+         }
       }
 
       var textSpan = new TextSpan(

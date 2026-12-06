@@ -39,9 +39,23 @@ public sealed class InlineHtmlParser : IInlineParser
       }
 
       var blockText = state.RawText[state.GlobalOffset..state.BlockEnd];
+      var isCdata = blockText.StartsWith("<![CDATA[", StringComparison.Ordinal);
+      var isComment = !isCdata && blockText.StartsWith("<!--", StringComparison.Ordinal);
+      var isPi = second == '?';
+      var isDeclaration = !isCdata && !isComment && second == '!' && blockText.Length >= 3 && char.IsAsciiLetter(blockText[2]);
+
+      if (parser.HasFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlGt)) return false;
+      if (isCdata && parser.HasFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlCdata)) return false;
+      if (isComment && parser.HasFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlComment)) return false;
+      if (isPi && parser.HasFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlPi)) return false;
+
       var closeIdx = TryFindHtmlCloseIndex(blockText);
       if (closeIdx == -1)
       {
+         if (isCdata) parser.MarkFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlCdata);
+         else if (isComment) parser.MarkFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlComment);
+         else if (isPi) parser.MarkFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlPi);
+         else if (isDeclaration) parser.MarkFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlGt);
          return false;
       }
 
@@ -58,24 +72,12 @@ public sealed class InlineHtmlParser : IInlineParser
       scoped ref InlineParser<TData> parser,
       int currentLineNodeIndex)
    {
-      var remaining = state.RemainingText;
-      if (remaining.Length >= 3)
-      {
-         var sameLineClose = TryFindHtmlCloseIndex(remaining);
-         if (sameLineClose != -1)
-         {
-            var nodeLength = sameLineClose + 1;
-            parser.AddInlineNode(ref arena, parentIndex, NodeType.InlineHtml, state.GlobalOffset, nodeLength);
-            state.Advance(nodeLength);
-            return true;
-         }
-      }
-
       if (parser.HasFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlGt))
       {
          return false;
       }
 
+      var remaining = state.RemainingText;
       var rawText = state.RawText;
       var firstEnd = FragmentTextBuilder.ExtendToLineEnd(rawText, state.GlobalOffset + remaining.Length);
       var firstSlice = rawText.Slice(state.GlobalOffset, firstEnd - state.GlobalOffset);
@@ -97,13 +99,28 @@ public sealed class InlineHtmlParser : IInlineParser
       if (isComment && parser.HasFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlComment)) return false;
       if (isPi && parser.HasFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlPi)) return false;
 
+      if (remaining.Length >= 3)
+      {
+         var sameLineClose = TryFindHtmlCloseIndex(remaining);
+         if (sameLineClose != -1)
+         {
+            var nodeLength = sameLineClose + 1;
+            parser.AddInlineNode(ref arena, parentIndex, NodeType.InlineHtml, state.GlobalOffset, nodeLength);
+            state.Advance(nodeLength);
+            return true;
+         }
+      }
+
       // For open tags, verify line 0 has no illegal unquoted '<' after index 0 and track open attribute quotes
       var activeQuote = '\0';
+      var sawAnyGt = false;
       if (isOpenTag)
       {
          for (var i = 1; i < firstSlice.Length; i++)
          {
             var c = firstSlice[i];
+            if (c == '>') sawAnyGt = true;
+
             if (activeQuote != '\0')
             {
                if (c == activeQuote) activeQuote = '\0';
@@ -204,6 +221,8 @@ public sealed class InlineHtmlParser : IInlineParser
             for (var i = 0; i < fragSlice.Length; i++)
             {
                var c = fragSlice[i];
+               if (c == '>') sawAnyGt = true;
+
                if (activeQuote != '\0')
                {
                   if (c == activeQuote) activeQuote = '\0';
@@ -239,7 +258,7 @@ public sealed class InlineHtmlParser : IInlineParser
          if (isCdata) parser.MarkFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlCdata);
          else if (isComment) parser.MarkFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlComment);
          else if (isPi) parser.MarkFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlPi);
-         else if (isDeclaration || (isOpenTag && activeQuote == '\0')) parser.MarkFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlGt);
+         else if (isDeclaration || (isOpenTag && !sawAnyGt)) parser.MarkFailedBlockFlag(InlineParser<TData>.FailedBlockHtmlGt);
          return false;
       }
 

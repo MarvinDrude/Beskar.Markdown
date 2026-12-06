@@ -17,7 +17,7 @@ public sealed class PlainFootnoteReferenceRenderer : INodeRenderer
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
-      if (current.FootnoteOrder <= 0)
+      if (options.IsMetadataPlainRender || current.FootnoteOrder <= 0)
       {
          return;
       }

@@ -28,12 +28,13 @@ public sealed class InsertedParser : IInlineParser
          return true;
       }
 
-      if (parser.HasFailedLineFlag(InlineParser<TData>.FailedLineInserted))
+      if (parser.HasFailedLineFlag(InlineParser<TData>.FailedLineInserted)
+          || parser.CurrentInlineNestingDepth >= InlineParser<TData>.MaxInlineNestingDepth)
       {
          return false;
       }
 
-      var closeIdx = DelimitedInlineScanUtils.FindClosingDoubleDelimiter(text, '+', options.EnableMathematics, out var scannedToEnd);
+      var closeIdx = DelimitedInlineScanUtils.FindClosingDoubleDelimiter(in state, in arena, ref parser, '+', options.EnableMathematics, out var scannedToEnd);
       if (closeIdx <= 2)
       {
          if (scannedToEnd)

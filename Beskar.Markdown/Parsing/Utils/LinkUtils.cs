@@ -297,7 +297,27 @@ public static class LinkUtils
                destination[len++] = '\u03B9';
                break;
 
-            // Assorted Greek Alpha/Eta/Omega combinations
+            case '\u0587': // և (Armenian small ligature ech yiwn)
+               if (len + 1 >= destination.Length) return -1;
+               destination[len++] = '\u0565'; destination[len++] = '\u0582'; break;
+
+            case '\u1E96': // ẖ
+               if (len + 1 >= destination.Length) return -1;
+               destination[len++] = 'h'; destination[len++] = '\u0331'; break;
+            case '\u1E97': // ẗ
+               if (len + 1 >= destination.Length) return -1;
+               destination[len++] = 't'; destination[len++] = '\u0308'; break;
+            case '\u1E98': // ẘ
+               if (len + 1 >= destination.Length) return -1;
+               destination[len++] = 'w'; destination[len++] = '\u030A'; break;
+            case '\u1E99': // ẙ
+               if (len + 1 >= destination.Length) return -1;
+               destination[len++] = 'y'; destination[len++] = '\u030A'; break;
+            case '\u1E9A': // ẚ
+               if (len + 1 >= destination.Length) return -1;
+               destination[len++] = 'a'; destination[len++] = '\u02BE'; break;
+
+            // Assorted Greek Alpha/Eta/Iota/Upsilon/Omega combinations (Unicode CaseFolding.txt status F)
             case '\u1FB2': 
                if (len + 1 >= destination.Length) return -1;
                destination[len++] = '\u1F70'; destination[len++] = '\u03B9'; break;
@@ -307,9 +327,12 @@ public static class LinkUtils
             case '\u1FB4': 
                if (len + 1 >= destination.Length) return -1;
                destination[len++] = '\u1F71'; destination[len++] = '\u03B9'; break;
-            case '\u1FB7': 
+            case '\u1FB6': // ᾶ -> α + combining perispomeni
                if (len + 1 >= destination.Length) return -1;
-               destination[len++] = '\u1FB6'; destination[len++] = '\u03B9'; break;
+               destination[len++] = '\u03B1'; destination[len++] = '\u0342'; break;
+            case '\u1FB7': // ᾷ -> α + combining perispomeni + ι
+               if (len + 2 >= destination.Length) return -1;
+               destination[len++] = '\u03B1'; destination[len++] = '\u0342'; destination[len++] = '\u03B9'; break;
 
             case '\u1FC2': 
                if (len + 1 >= destination.Length) return -1;
@@ -320,9 +343,41 @@ public static class LinkUtils
             case '\u1FC4': 
                if (len + 1 >= destination.Length) return -1;
                destination[len++] = '\u1F75'; destination[len++] = '\u03B9'; break;
-            case '\u1FC7': 
+            case '\u1FC6': // ῆ -> η + combining perispomeni
                if (len + 1 >= destination.Length) return -1;
-               destination[len++] = '\u1FC6'; destination[len++] = '\u03B9'; break;
+               destination[len++] = '\u03B7'; destination[len++] = '\u0342'; break;
+            case '\u1FC7': // ῇ -> η + combining perispomeni + ι
+               if (len + 2 >= destination.Length) return -1;
+               destination[len++] = '\u03B7'; destination[len++] = '\u0342'; destination[len++] = '\u03B9'; break;
+
+            case '\u1FD2': // ῒ
+               if (len + 2 >= destination.Length) return -1;
+               destination[len++] = '\u03B9'; destination[len++] = '\u0308'; destination[len++] = '\u0300'; break;
+            case '\u1FD3': // ΐ
+               if (len + 2 >= destination.Length) return -1;
+               destination[len++] = '\u03B9'; destination[len++] = '\u0308'; destination[len++] = '\u0301'; break;
+            case '\u1FD6': // ῖ
+               if (len + 1 >= destination.Length) return -1;
+               destination[len++] = '\u03B9'; destination[len++] = '\u0342'; break;
+            case '\u1FD7': // ῗ
+               if (len + 2 >= destination.Length) return -1;
+               destination[len++] = '\u03B9'; destination[len++] = '\u0308'; destination[len++] = '\u0342'; break;
+
+            case '\u1FE2': // ῢ
+               if (len + 2 >= destination.Length) return -1;
+               destination[len++] = '\u03C5'; destination[len++] = '\u0308'; destination[len++] = '\u0300'; break;
+            case '\u1FE3': // ΰ
+               if (len + 2 >= destination.Length) return -1;
+               destination[len++] = '\u03C5'; destination[len++] = '\u0308'; destination[len++] = '\u0301'; break;
+            case '\u1FE4': // ῤ
+               if (len + 1 >= destination.Length) return -1;
+               destination[len++] = '\u03C1'; destination[len++] = '\u0313'; break;
+            case '\u1FE6': // ῦ
+               if (len + 1 >= destination.Length) return -1;
+               destination[len++] = '\u03C5'; destination[len++] = '\u0342'; break;
+            case '\u1FE7': // ῧ
+               if (len + 2 >= destination.Length) return -1;
+               destination[len++] = '\u03C5'; destination[len++] = '\u0308'; destination[len++] = '\u0342'; break;
 
             case '\u1FF2': 
                if (len + 1 >= destination.Length) return -1;
@@ -333,9 +388,12 @@ public static class LinkUtils
             case '\u1FF4': 
                if (len + 1 >= destination.Length) return -1;
                destination[len++] = '\u1F7D'; destination[len++] = '\u03B9'; break;
-            case '\u1FF7': 
+            case '\u1FF6': // ῶ -> ω + combining perispomeni
                if (len + 1 >= destination.Length) return -1;
-               destination[len++] = '\u1FF6'; destination[len++] = '\u03B9'; break;
+               destination[len++] = '\u03C9'; destination[len++] = '\u0342'; break;
+            case '\u1FF7': // ῷ -> ω + combining perispomeni + ι
+               if (len + 2 >= destination.Length) return -1;
+               destination[len++] = '\u03C9'; destination[len++] = '\u0342'; destination[len++] = '\u03B9'; break;
 
             default:
                if (len >= destination.Length) return -1;

@@ -63,7 +63,9 @@ public sealed class VariableParser : IInlineParser
       var innerContent = rawText.Slice(rawBase + 2, closeIndex - 2);
       if (!VariableSyntaxUtils.TryParseExpression(innerContent, out var nameRelStart, out var nameLength, out var format))
       {
-         return false;
+         parser.AddInlineNode(ref arena, parentIndex, NodeType.Text, rawBase, closeIndex + 2);
+         state.Advance(closeIndex + 2);
+         return true;
       }
 
       var node = MarkdownNode.Create(NodeType.Variable, new TextSpan(rawBase + 2 + nameRelStart, nameLength));

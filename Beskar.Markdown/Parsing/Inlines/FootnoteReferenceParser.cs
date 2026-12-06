@@ -65,7 +65,10 @@ public sealed class FootnoteReferenceParser : IInlineParser
 
       var nodeIndex = arena.Add(in node);
       parser.LinkInlineNode(ref arena, parentIndex, nodeIndex);
-      parser.DeactivateLinkOpeners();
+      if (!parser.IsTopBracketImage)
+      {
+         parser.DeactivateLinkOpeners();
+      }
       state.Advance(closeIdx + 1);
       return true;
    }
