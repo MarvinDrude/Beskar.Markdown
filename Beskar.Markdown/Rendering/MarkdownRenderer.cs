@@ -62,6 +62,11 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
          return;
       }
 
+      if (context.VariableDepth == 0)
+      {
+         context.NextSubFootnoteOffset = 0;
+      }
+
       ref readonly var documentNode = ref nodes[0];
       if (documentNode.Type is not NodeType.Document)
       {

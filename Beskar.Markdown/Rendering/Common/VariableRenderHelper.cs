@@ -144,7 +144,9 @@ internal static class VariableRenderHelper
 
       if (subContext.HasOrderedFootnotes)
       {
-         context.NextSubFootnoteOffset = footnoteOffset + subContext.OrderedFootnotes.Count;
+         context.NextSubFootnoteOffset = Math.Max(
+            context.NextSubFootnoteOffset,
+            footnoteOffset + subContext.OrderedFootnotes.Count);
       }
 
       var subNodes = subParser.WrittenNodes;
@@ -154,12 +156,21 @@ internal static class VariableRenderHelper
          if (singleParaIdx != -1)
          {
             subNodes[singleParaIdx].RenderChildren(subContext, span, subNodes, ref writer, options);
+            if (subContext.NextSubFootnoteOffset > context.NextSubFootnoteOffset)
+            {
+               context.NextSubFootnoteOffset = subContext.NextSubFootnoteOffset;
+            }
             return;
          }
       }
 
       var subRenderer = new MarkdownRenderer(span);
       subRenderer.RenderCore(subContext, in subNodes, options, ref writer);
+
+      if (subContext.NextSubFootnoteOffset > context.NextSubFootnoteOffset)
+      {
+         context.NextSubFootnoteOffset = subContext.NextSubFootnoteOffset;
+      }
    }
 
    private static RenderOptions? _plainAltOptions;
