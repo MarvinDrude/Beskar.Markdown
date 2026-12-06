@@ -46,7 +46,7 @@ public ref struct LineState<TData>
       if (length <= 0) return;
 
       length = Math.Min(length, RawLine.Length);
-      Column = CharClassifier.AdvanceColumn(RawLine[..length], Column);
+      Column = CharClassifier.AdvanceColumn(RawLine[..length], Column + VirtualSpaces);
       RawLine = RawLine[length..];
 
       GlobalOffset += length;

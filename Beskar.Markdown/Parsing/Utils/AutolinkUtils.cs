@@ -16,7 +16,7 @@ internal static class AutolinkUtils
       for (var i = 1; i < text.Length; i++)
       {
          var c = text[i];
-         if (c == '<' || CharClassifier.IsAsciiControl(c) || c == ' ')
+         if (c == '<' || (c != '\0' && CharClassifier.IsAsciiControl(c)) || c == ' ')
          {
             return false;
          }

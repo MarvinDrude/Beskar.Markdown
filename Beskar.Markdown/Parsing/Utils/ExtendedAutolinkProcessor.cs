@@ -144,7 +144,9 @@ internal static class ExtendedAutolinkProcessor
          return textNodeIdx;
       }
 
-      if (!TryFindNextAutolink(sourceText, span.Start, span.Length, prevIdx == -1, out var matchStart, out var matchLen, out var isEmail, out var isWww))
+      var isLineStart = prevIdx == -1
+         || arena.GetReadOnlyRef(prevIdx).Type is NodeType.SoftBreak or NodeType.LineBreak;
+      if (!TryFindNextAutolink(sourceText, span.Start, span.Length, isLineStart, out var matchStart, out var matchLen, out var isEmail, out var isWww))
       {
          return textNodeIdx;
       }
@@ -407,12 +409,12 @@ internal static class ExtendedAutolinkProcessor
          return false;
       }
 
-      // Scan raw URL until whitespace, '<', or ASCII control char
+      // Scan raw URL until whitespace, '<', or ASCII control char ('\0' maps to U+FFFD per CommonMark §2.3)
       var end = domainStart;
       while (end < text.Length)
       {
          var ch = text[end];
-         if (ch <= ' ' || ch == '<' || char.IsWhiteSpace(ch))
+         if ((ch != '\0' && ch <= ' ') || ch == '<' || char.IsWhiteSpace(ch))
          {
             break;
          }
@@ -447,6 +449,10 @@ internal static class ExtendedAutolinkProcessor
 
    private static int TrimTrailingUrlPunctuation(ReadOnlySpan<char> text, int urlStart, int end)
    {
+      var countedParens = false;
+      var openCount = 0;
+      var closeCount = 0;
+
       while (end > urlStart)
       {
          var last = text[end - 1];
@@ -458,16 +464,19 @@ internal static class ExtendedAutolinkProcessor
 
          if (last == ')')
          {
-            var openCount = 0;
-            var closeCount = 0;
-            for (var i = urlStart; i < end; i++)
+            if (!countedParens)
             {
-               if (text[i] == '(') openCount++;
-               else if (text[i] == ')') closeCount++;
+               countedParens = true;
+               for (var i = urlStart; i < end; i++)
+               {
+                  if (text[i] == '(') openCount++;
+                  else if (text[i] == ')') closeCount++;
+               }
             }
 
             if (closeCount > openCount)
             {
+               closeCount--;
                end--;
                continue;
             }

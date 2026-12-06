@@ -120,8 +120,7 @@ public static class FrontMatterUtils
          foreach (var line in frontMatterSpan.EnumerateLines())
          {
             var trimmedLine = line.Trim();
-            if (trimmedLine.IsEmpty) continue;
-            if (isToml && trimmedLine[0] == '#') continue;
+            if (trimmedLine.IsEmpty || trimmedLine[0] == '#') continue;
 
             var sepIndex = trimmedLine.IndexOf(separator);
             if (sepIndex > 0)

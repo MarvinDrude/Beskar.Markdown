@@ -60,7 +60,7 @@ internal static class LinkScanUtils
          {
             hasLineEnding = true;
          }
-         else if (!char.IsWhiteSpace(c))
+         else if (!LinkUtils.IsLinkLabelWhitespace(c))
          {
             foundNonWhitespace = true;
          }

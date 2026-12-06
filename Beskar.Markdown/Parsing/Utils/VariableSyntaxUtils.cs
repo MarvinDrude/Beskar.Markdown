@@ -39,6 +39,7 @@ internal static class VariableSyntaxUtils
       var trimmedInner = innerContent[trimStart..trimEnd];
       var nameEndRelToTrimmed = trimmedInner.Length;
 
+      var matchedModifier = false;
       var doubleColonIdx = trimmedInner.LastIndexOf("::", StringComparison.Ordinal);
       if (doubleColonIdx >= 0)
       {
@@ -47,12 +48,14 @@ internal static class VariableSyntaxUtils
          {
             format = VariableFormat.Html;
             nameEndRelToTrimmed = doubleColonIdx;
+            matchedModifier = true;
          }
       }
-      else
+
+      if (!matchedModifier)
       {
          var colonIdx = trimmedInner.LastIndexOf(':');
-         if (colonIdx >= 0)
+         if (colonIdx >= 0 && (colonIdx == 0 || trimmedInner[colonIdx - 1] != ':'))
          {
             var mod = trimmedInner[(colonIdx + 1)..].Trim();
             if (mod.Equals("md", StringComparison.OrdinalIgnoreCase) ||

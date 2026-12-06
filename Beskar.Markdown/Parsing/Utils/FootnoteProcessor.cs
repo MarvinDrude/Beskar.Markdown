@@ -62,6 +62,11 @@ internal static class FootnoteProcessor
                continue;
             }
          }
+         else if (child.Type == NodeType.Image)
+         {
+            childIdx = nextSibling;
+            continue;
+         }
          else if (child.Type == NodeType.FootnoteReference)
          {
             var defIndex = child.FootnoteDefNodeIndex;
@@ -70,7 +75,7 @@ internal static class FootnoteProcessor
                var ordered = context.OrderedFootnotes;
                entryIdx = ordered.Count;
                var label = arena.GetReadOnlyRef(defIndex).TextSpan.Slice(sourceText).ToString();
-               ordered.Add(new FootnoteEntry(entryIdx + 1, defIndex, label));
+               ordered.Add(new FootnoteEntry(context.FootnoteIdOffset + entryIdx + 1, defIndex, label));
                defToEntryIndex[defIndex] = entryIdx;
             }
 

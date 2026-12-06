@@ -27,10 +27,10 @@ internal ref struct FragmentTextBuilder(Span<char> initialChars, Span<FragmentRa
    public readonly int Length => _charLength;
    public readonly int FragmentCount => _rangeCount;
 
-   public void AppendFragment(scoped ReadOnlySpan<char> sourceText, int globalStart, int length)
+   public void AppendFragment(scoped ReadOnlySpan<char> sourceText, int globalStart, int length, int leadingVirtualSpaces = 0)
    {
       var needsNewline = _rangeCount > 0;
-      var neededChars = _charLength + (needsNewline ? 1 : 0) + length;
+      var neededChars = _charLength + (needsNewline ? 1 : 0) + leadingVirtualSpaces + length;
       if (neededChars > _chars.Length)
       {
          GrowChars(neededChars);
@@ -39,6 +39,11 @@ internal ref struct FragmentTextBuilder(Span<char> initialChars, Span<FragmentRa
       if (needsNewline)
       {
          _chars[_charLength++] = '\n';
+      }
+
+      for (var s = 0; s < leadingVirtualSpaces; s++)
+      {
+         _chars[_charLength++] = ' ';
       }
 
       var logicalStart = _charLength;

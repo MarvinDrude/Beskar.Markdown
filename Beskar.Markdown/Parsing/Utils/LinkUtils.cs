@@ -1,3 +1,4 @@
+using System.Text;
 using Beskar.Markdown.Parsing.Models;
 using Beskar.Memory.Buffers;
 using Beskar.Memory.Owners;
@@ -7,12 +8,19 @@ namespace Beskar.Markdown.Parsing.Utils;
 
 public static class LinkUtils
 {
+   internal static bool IsLinkLabelWhitespace(char c) => c is ' ' or '\t' or '\n' or '\r' or '\f' or '\v';
+
    public static ReadOnlySpan<char> NormalizeLabel(ReadOnlySpan<char> span, Span<char> destination)
    {
       if (span.IsEmpty)
          return ReadOnlySpan<char>.Empty;
 
-      var trimmed = span.Trim();
+      var start = 0;
+      var end = span.Length;
+      while (start < end && IsLinkLabelWhitespace(span[start])) start++;
+      while (end > start && IsLinkLabelWhitespace(span[end - 1])) end--;
+
+      var trimmed = span[start..end];
       if (trimmed.IsEmpty)
          return ReadOnlySpan<char>.Empty;
 
@@ -40,7 +48,7 @@ public static class LinkUtils
 
       foreach (var c in source)
       {
-         if (char.IsWhiteSpace(c))
+         if (IsLinkLabelWhitespace(c))
          {
             if (lastWasSpace) continue;
 
@@ -110,8 +118,9 @@ public static class LinkUtils
    {
       var len = 0;
 
-      foreach (var c in source)
+      for (var i = 0; i < source.Length; i++)
       {
+         var c = source[i];
          if (char.IsAscii(c))
          {
             if (len >= destination.Length) return -1;
@@ -120,8 +129,79 @@ public static class LinkUtils
             continue;
          }
 
+         if (char.IsHighSurrogate(c) && i + 1 < source.Length && char.IsLowSurrogate(source[i + 1]))
+         {
+            var folded = Rune.ToLowerInvariant(new Rune(c, source[i + 1]));
+            if (len + folded.Utf16SequenceLength > destination.Length) return -1;
+            len += folded.EncodeToUtf16(destination[len..]);
+            i++;
+            continue;
+         }
+
          switch (c)
          {
+            // CommonMark §4.7 / Unicode CaseFolding.txt single-char exceptions beyond ToLowerInvariant
+            case '\u03C2': // ς (Greek final sigma) -> σ
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03C3';
+               break;
+            case '\u017F': // ſ (Latin small letter long s) -> s
+               if (len >= destination.Length) return -1;
+               destination[len++] = 's';
+               break;
+            case '\u212A': // K (Kelvin sign) -> k
+               if (len >= destination.Length) return -1;
+               destination[len++] = 'k';
+               break;
+            case '\u2126': // Ω (Ohm sign) -> ω
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03C9';
+               break;
+            case '\u212B': // Å (Angstrom sign) -> å
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u00E5';
+               break;
+            case '\u00B5': // µ (Micro sign) -> μ
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03BC';
+               break;
+            case '\u1FBE': // ι (Greek prosgegrammeni) -> ι
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03B9';
+               break;
+            case '\u03D0': // ϐ -> β
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03B2';
+               break;
+            case '\u03D1': // ϑ -> θ
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03B8';
+               break;
+            case '\u03D5': // ϕ -> φ
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03C6';
+               break;
+            case '\u03D6': // ϖ -> π
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03C0';
+               break;
+            case '\u03F0': // ϰ -> κ
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03BA';
+               break;
+            case '\u03F1': // ϱ -> ρ
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03C1';
+               break;
+            case '\u03F5': // ϵ -> ε
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u03B5';
+               break;
+            case '\u1E9B': // ẛ -> ṡ
+               if (len >= destination.Length) return -1;
+               destination[len++] = '\u1E61';
+               break;
+
             case '\u00DF': // ß
             case '\u1E9E': // ẞ
                if (len + 1 >= destination.Length) return -1;

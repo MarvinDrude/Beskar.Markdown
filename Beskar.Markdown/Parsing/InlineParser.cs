@@ -22,7 +22,26 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
    private int _pendingTextLength;
 
    private uint _failedBacktickMask;
+   private uint _failedLineFlags;
+   private uint _failedBlockFlags;
    private int _bracketBottom;
+
+   internal const uint FailedLineMarked = 1u << 0;
+   internal const uint FailedLineInserted = 1u << 1;
+   internal const uint FailedLineSubscript = 1u << 2;
+   internal const uint FailedLineSuperscript = 1u << 3;
+   internal const uint FailedLineSingleMath = 1u << 4;
+   internal const uint FailedLineDoubleMath = 1u << 5;
+   internal const uint FailedLineVariable = 1u << 6;
+   internal const uint FailedLineStrikethrough = 1u << 7;
+
+   internal const uint FailedBlockHtmlComment = 1u << 0;
+   internal const uint FailedBlockHtmlPi = 1u << 1;
+   internal const uint FailedBlockHtmlCdata = 1u << 2;
+   internal const uint FailedBlockHtmlGt = 1u << 3;
+   internal const uint FailedBlockTitleDoubleQuote = 1u << 4;
+   internal const uint FailedBlockTitleSingleQuote = 1u << 5;
+   internal const uint FailedBlockTitleParen = 1u << 6;
 
    internal bool IsInsideTableCell { get; private set; }
 
@@ -73,6 +92,8 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       _bracketBottom = 0;
       IsInsideTableCell = parentSnapshot.Type == NodeType.TableCell;
       _failedBacktickMask = 0;
+      _failedLineFlags = 0;
+      _failedBlockFlags = 0;
       _pendingParentIndex = -1;
       _pendingTextLength = 0;
 
@@ -153,7 +174,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
          ProcessState(ref state, parentIndex, ref arena, options, isLastLine: true);
       }
 
-      ProcessDelimiters(ref arena, stackBottom: 0);
+      ProcessDelimiters(ref arena, parentIndex, stackBottom: 0);
    }
 
    private void EmitSoftBreakIfNeeded(ref MarkdownNodeArena arena, int parentIndex, int offset)
@@ -176,6 +197,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       _pendingParentIndex = parentIndex;
       _pendingTextStart = state.GlobalOffset;
       _pendingTextLength = 0;
+      _failedLineFlags = 0;
 
       var triggerSearchValues = options.InlineTriggerSearchValues;
 
@@ -301,7 +323,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
    /// <summary>
    /// CommonMark O(N) emphasis delimiter resolution from <paramref name="stackBottom"/> upward.
    /// </summary>
-   internal void ProcessDelimiters(ref MarkdownNodeArena arena, int stackBottom)
+   internal void ProcessDelimiters(ref MarkdownNodeArena arena, int parentIndex, int stackBottom)
    {
       if (!_hasDelimiters)
       {
@@ -387,6 +409,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
             var openerFullyConsumed = opener.Length <= consumed;
             var closerFullyConsumed = closer.Length <= consumed;
 
+            var emphResultIdx = openerNodeIdx;
             if (openerFullyConsumed)
             {
                ref var openerNode = ref arena.GetRef(openerNodeIdx);
@@ -407,6 +430,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
 
                var emphIdx = arena.Add(in emphNode);
                arena.GetRef(openerNodeIdx).NextSiblingIndex = emphIdx;
+               emphResultIdx = emphIdx;
             }
 
             if (!closerFullyConsumed)
@@ -416,6 +440,10 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
                   closerNode.TextSpan.Start + consumed,
                   closer.Length - consumed);
                closerNode.NextSiblingIndex = afterCloser;
+            }
+            else if (afterCloser == -1 && arena.GetReadOnlyRef(parentIndex).LastChildIndex == closerNodeIdx)
+            {
+               arena.GetRef(parentIndex).LastChildIndex = emphResultIdx;
             }
 
             // Deactivate all delimiters strictly between opener (j) and closer (i) BEFORE modifying i
@@ -495,8 +523,12 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       var savedDelimiterBottom = DelimiterCount;
       var savedBracketCount = BracketCount;
       var savedBracketBottom = _bracketBottom;
+      var savedFailedBacktickMask = _failedBacktickMask;
+      var savedFailedLineFlags = _failedLineFlags;
 
       _bracketBottom = savedBracketCount;
+      _failedBacktickMask = 0;
+      _failedLineFlags = 0;
       _pendingParentIndex = -1;
       _pendingTextLength = 0;
 
@@ -510,10 +542,12 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
       };
 
       ProcessState(ref state, parentIndex, ref arena, options, isLastLine: true, handleLineEndingWhitespace: false);
-      ProcessDelimiters(ref arena, savedDelimiterBottom);
+      ProcessDelimiters(ref arena, parentIndex, savedDelimiterBottom);
 
       if (_hasBrackets) _brackets.Position = savedBracketCount;
       _bracketBottom = savedBracketBottom;
+      _failedBacktickMask = savedFailedBacktickMask;
+      _failedLineFlags = savedFailedLineFlags;
       _pendingParentIndex = savedParent;
       _pendingTextStart = savedStart;
       _pendingTextLength = savedLength;
@@ -564,7 +598,7 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
    {
       if (!_hasBrackets) return;
 
-      for (var i = _brackets.Position - 1; i >= _bracketBottom; i--)
+      for (var i = _brackets.Position - 1; i >= 0; i--)
       {
          ref var b = ref _brackets.GetReference(i);
          if (!b.IsImage)
@@ -600,6 +634,18 @@ public ref struct InlineParser<TData>(ReadOnlySpan<char> rawText) : IDisposable
          _failedBacktickMask |= 1u << length;
       }
    }
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   internal readonly bool HasFailedLineFlag(uint flag) => (_failedLineFlags & flag) != 0;
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   internal void MarkFailedLineFlag(uint flag) => _failedLineFlags |= flag;
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   internal readonly bool HasFailedBlockFlag(uint flag) => (_failedBlockFlags & flag) != 0;
+
+   [MethodImpl(MethodImplOptions.AggressiveInlining)]
+   internal void MarkFailedBlockFlag(uint flag) => _failedBlockFlags |= flag;
 
    public void Dispose()
    {
