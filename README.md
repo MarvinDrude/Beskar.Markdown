@@ -52,13 +52,13 @@
 - **Modern C#**: Built for modern .NET, taking advantage of the latest language and runtime optimizations.
 - **Simplicity**: A clean, easy-to-use API that gets the job done without unnecessary complexity.
 - **NativeAOT & Trimming Ready**: 100% reflection-free (`IsAotCompatible` & `IsTrimmable`).
-- **Tests**: 2,044 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 2,110 passing tests (652 **CommonMark** Spec Tests)
 
 ## Motivation
 
-I created this library because I love to learn about deep-level code topics. 
-Building a Markdown parser is a fantastic way to explore memory layout optimization, 
-and the intricacies of text processing at scale. It's a passion project aimed at 
+I created this library because I love to learn about deep-level code topics.
+Building a Markdown parser is a fantastic way to explore memory layout optimization,
+and the intricacies of text processing at scale. It's a passion project aimed at
 achieving technical excellence and pushing the boundaries of what's possible in .NET.
 
 ## Getting Started
@@ -406,8 +406,8 @@ Console.WriteLine(html);
 
 ## Code Block Intercept
 
-You can intercept the rendering of code blocks (both fenced and indented) to provide your own 
-HTML output. This is particularly useful for server-side syntax highlighting (e.g., using 
+You can intercept the rendering of code blocks (both fenced and indented) to provide your own
+HTML output. This is particularly useful for server-side syntax highlighting (e.g., using
 libraries like `ColorCode` or calling a highlighting service).
 
 To use this, implement the `ICodeBlockRenderer` interface and register it via `WithCodeBlockRenderer`:
@@ -427,10 +427,10 @@ public sealed class MySyntaxHighlighter : ICodeBlockRenderer
             writer.Write("<div class=\"highlight\">");
             writer.WriteHtmlDecodedAndEncoded(language);
             writer.Write(":");
-            
+
             // Your custom highlighting logic here
-            writer.Write(code); 
-            
+            writer.Write(code);
+
             writer.Write("</div>");
             return true; // Successfully intercepted
         }
@@ -447,7 +447,7 @@ var options = MarkdownOptionBuilder.Create()
 var html = BeMarkdown.ToHtml("```csharp\nvar x = 1;\n```", options);
 ```
 
-> **Note**: When writing the `language` span to the output, always use `writer.WriteHtmlDecodedAndEncoded(language)` 
+> **Note**: When writing the `language` span to the output, always use `writer.WriteHtmlDecodedAndEncoded(language)`
 > to ensure proper HTML encoding.
 
 
@@ -462,7 +462,7 @@ var options = MarkdownOptionBuilder.Create()
    .WithExtension(new EmojiInlineExtension())
    .Build();
 
-const string markdown = 
+const string markdown =
    """
    Hello, World! .RandomEmoji.
    """;
@@ -490,9 +490,9 @@ public sealed class EmojiInlineExtension : BaseInlineExtension
 
       public void Render<TData>(
          MarkdownContext<TData> context,
-         ReadOnlySpan<char> rawText, 
-         ref TextWriterIndentSlim writer, 
-         in MarkdownNode current, 
+         ReadOnlySpan<char> rawText,
+         ref TextWriterIndentSlim writer,
+         in MarkdownNode current,
          ReadOnlySpan<MarkdownNode> nodes,
          RenderOptions options)
       {
@@ -501,11 +501,11 @@ public sealed class EmojiInlineExtension : BaseInlineExtension
          writer.Write("</span>");
       }
    }
-   
+
    private sealed class EmojiInlineParser : IInlineParser
    {
       private const string _identifier = ".RandomEmoji.";
-      
+
       public int Priority => 8_000;
       public int SupportedTypeValue => _targetTypeValue;
 
@@ -548,7 +548,7 @@ var options = MarkdownOptionBuilder.Create()
    .WithMaxBlockDepth(16)
    .Build();
 
-const string markdown = 
+const string markdown =
    """
    +red block+
    inside of `code` inline
@@ -565,7 +565,7 @@ Implementation:
 public sealed class RedBlockExtension : BaseBlockExtension
 {
    private const int _targetTypeValue = BeMarkdown.BuiltInNodeTypeValueOffset + 5;
-   
+
    public RedBlockExtension()
    {
       Parsers = [new RedBlockParser()];
@@ -578,9 +578,9 @@ public sealed class RedBlockExtension : BaseBlockExtension
 
       public void Render<TData>(
          MarkdownContext<TData> context,
-         ReadOnlySpan<char> rawText, 
-         ref TextWriterIndentSlim writer, 
-         in MarkdownNode current, 
+         ReadOnlySpan<char> rawText,
+         ref TextWriterIndentSlim writer,
+         in MarkdownNode current,
          ReadOnlySpan<MarkdownNode> nodes,
          RenderOptions options)
       {
@@ -593,10 +593,10 @@ public sealed class RedBlockExtension : BaseBlockExtension
    private sealed class RedBlockParser : IBlockParser
    {
       private const string _identifier = "+red block+";
-      
+
       public int Priority => 10; // low priority
       public int SupportedTypeValue => _targetTypeValue;
-      
+
       public int TryMatch<TData>(
          ref LineState<TData> state,
          in BlockMatchContext matchContext,
