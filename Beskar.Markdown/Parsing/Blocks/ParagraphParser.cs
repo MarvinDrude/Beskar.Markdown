@@ -22,11 +22,6 @@ public sealed class ParagraphParser : IBlockParser
       var parentIndex = matchContext.ParentIndex;
       var parentType = arena.GetReadOnlyRef(parentIndex).Type;
 
-      if (parentType == NodeType.ListItem && arena.GetReadOnlyRef(parentIndex).FirstChildIndex == -1)
-      {
-         TryConsumeTaskListMarker(ref state, parentIndex, ref arena);
-      }
-
       var paraNode = MarkdownNode.Create(NodeType.Paragraph);
       paraNode.IsInsideListItem = (byte)(parentType is NodeType.ListItem ? 1 : 0);
       var paraIndex = arena.Add(in paraNode);
@@ -56,7 +51,7 @@ public sealed class ParagraphParser : IBlockParser
       var trailingSpaces = SpanUtils.CountTrailingSpaces(state.RawLine);
       if (trailingSpaces > 0 && SpanUtils.IsHardBreak(state.RawLine))
       {
-         // Preserve spaces/tab for the inline parser to emit a LineBreak
+         // Preserve spaces for the inline parser to emit a LineBreak
          trailingSpaces = 0;
       }
 
@@ -65,31 +60,5 @@ public sealed class ParagraphParser : IBlockParser
          state.RawLine.Length - state.FirstNonSpaceIndex - trailingSpaces);
 
       arena.AddChild(paragraphIndex, NodeType.Text, textSpan);
-   }
-
-   private static void TryConsumeTaskListMarker<TData>(
-      ref LineState<TData> state,
-      int listItemIndex,
-      ref MarkdownNodeArena arena)
-   {
-      var line = state.RawLine[state.FirstNonSpaceIndex..];
-      if (line.Length < 3 || line[0] != '[' || line[2] != ']')
-      {
-         return;
-      }
-
-      var markerChar = line[1];
-      if (markerChar is not (' ' or 'x' or 'X'))
-      {
-         return;
-      }
-
-      if (line.Length > 3 && line[3] is not (' ' or '\t'))
-      {
-         return;
-      }
-
-      arena.GetRef(listItemIndex).TaskListStatus = (byte)(markerChar == ' ' ? 1 : 2);
-      state.Slice(state.FirstNonSpaceIndex + (line.Length > 3 ? 4 : 3));
    }
 }

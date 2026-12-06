@@ -107,6 +107,7 @@ public sealed class LinkParser : IInlineParser
                   && TryParseFragmentedInlineTarget(
                      ref state,
                      ref arena,
+                     ref parser,
                      out consumed,
                      out urlStart,
                      out urlLength,
@@ -214,7 +215,7 @@ public sealed class LinkParser : IInlineParser
       arena.GetRef(parentIndex).LastChildIndex = bracketNodeIndex;
 
       // Resolve emphasis strictly inside this link/image subtree
-      parser.ProcessDelimiters(ref arena, bracket.DelimiterIndex);
+      parser.ProcessDelimiters(ref arena, bracketNodeIndex, bracket.DelimiterIndex);
 
       parser.PopBracket();
       if (!bracket.IsImage)
@@ -317,6 +318,7 @@ public sealed class LinkParser : IInlineParser
    private static bool TryParseFragmentedInlineTarget<TData>(
       ref InlineState<TData> state,
       ref MarkdownNodeArena arena,
+      scoped ref InlineParser<TData> parser,
       out int consumed,
       out int urlStart,
       out int urlLength,
@@ -329,51 +331,178 @@ public sealed class LinkParser : IInlineParser
       titleStart = -1;
       titleLength = 0;
 
-      using var builder = new FragmentTextBuilder(stackalloc char[512], stackalloc FragmentRange[16]);
       var rawText = state.RawText;
-
-      var firstEnd = FragmentTextBuilder.ExtendToLineEnd(rawText, state.GlobalOffset + state.RemainingText.Length);
-      builder.AppendFragment(rawText, state.GlobalOffset, firstEnd - state.GlobalOffset);
-
-      var fragIdx = arena.GetReadOnlyRef(state.CurrentLineNodeIndex).NextSiblingIndex;
-      while (fragIdx != -1)
+      var nodes = arena.Nodes;
+      var builder = new FragmentTextBuilder(stackalloc char[512], stackalloc FragmentRange[16]);
+      try
       {
-         ref readonly var frag = ref arena.GetReadOnlyRef(fragIdx);
-         var fragEnd = frag.NextSiblingIndex != -1
-            ? FragmentTextBuilder.ExtendToLineEnd(rawText, frag.TextSpan.Start + frag.TextSpan.Length)
-            : frag.TextSpan.Start + frag.TextSpan.Length;
+         var firstEnd = FragmentTextBuilder.ExtendToLineEnd(rawText, state.GlobalOffset + state.RemainingText.Length);
+         builder.AppendFragment(rawText, state.GlobalOffset, firstEnd - state.GlobalOffset);
 
-         builder.AppendFragment(rawText, frag.TextSpan.Start, fragEnd - frag.TextSpan.Start);
-         fragIdx = frag.NextSiblingIndex;
+         var nextFragIdx = nodes[state.CurrentLineNodeIndex].NextSiblingIndex;
+
+         // Step 1: Skip whitespace after '(' (at most one continuation line since paragraphs contain no blank lines)
+         var scan = 2;
+         CharClassifier.SkipLinkWhitespace(builder.Text, ref scan);
+         if (scan >= builder.Length && nextFragIdx != -1)
+         {
+            AppendNextFragment(ref builder, rawText, nodes, ref nextFragIdx);
+            CharClassifier.SkipLinkWhitespace(builder.Text, ref scan);
+         }
+
+         if (scan >= builder.Length)
+         {
+            return false;
+         }
+
+         // Empty target "(\n)"
+         if (builder.Text[scan] != ')')
+         {
+            // Step 2: Destination must complete on the current fragment (destinations cannot span newlines)
+            if (!LinkScanUtils.TryParseDestination(builder.Text, scan, out var destEnd, out _, out _, allowEmptyBare: false))
+            {
+               return false;
+            }
+
+            scan = destEnd;
+            var hadWs = CharClassifier.SkipLinkWhitespace(builder.Text, ref scan);
+            if (scan >= builder.Length && nextFragIdx != -1)
+            {
+               AppendNextFragment(ref builder, rawText, nodes, ref nextFragIdx);
+               hadWs |= CharClassifier.SkipLinkWhitespace(builder.Text, ref scan);
+            }
+
+            if (scan >= builder.Length)
+            {
+               return false;
+            }
+
+            if (builder.Text[scan] != ')')
+            {
+               // Step 3: Optional title (only append fragments until closing quote/paren is reached)
+               if (!hadWs || builder.Text[scan] is not ('"' or '\'' or '('))
+               {
+                  return false;
+               }
+
+               var openQuote = builder.Text[scan];
+               var closeQuote = openQuote == '(' ? ')' : openQuote;
+               var failFlag = openQuote switch
+               {
+                  '"' => InlineParser<TData>.FailedBlockTitleDoubleQuote,
+                  '\'' => InlineParser<TData>.FailedBlockTitleSingleQuote,
+                  _ => InlineParser<TData>.FailedBlockTitleParen
+               };
+
+               if (parser.HasFailedBlockFlag(failFlag))
+               {
+                  return false;
+               }
+
+               var titleScan = scan + 1;
+               var foundTitleClose = false;
+               while (true)
+               {
+                  var text = builder.Text;
+                  while (titleScan < text.Length)
+                  {
+                     var c = text[titleScan];
+                     if (c == '\\' && titleScan + 1 < text.Length && CharClassifier.IsAsciiPunctuation(text[titleScan + 1]))
+                     {
+                        titleScan += 2;
+                        continue;
+                     }
+
+                     if (openQuote == '(' && c == '(')
+                     {
+                        return false;
+                     }
+
+                     if (c == closeQuote)
+                     {
+                        titleScan++;
+                        foundTitleClose = true;
+                        break;
+                     }
+
+                     titleScan++;
+                  }
+
+                  if (foundTitleClose)
+                  {
+                     break;
+                  }
+
+                  if (nextFragIdx == -1)
+                  {
+                     parser.MarkFailedBlockFlag(failFlag);
+                     return false;
+                  }
+
+                  AppendNextFragment(ref builder, rawText, nodes, ref nextFragIdx);
+               }
+
+               scan = titleScan;
+               CharClassifier.SkipLinkWhitespace(builder.Text, ref scan);
+               if (scan >= builder.Length && nextFragIdx != -1)
+               {
+                  AppendNextFragment(ref builder, rawText, nodes, ref nextFragIdx);
+                  CharClassifier.SkipLinkWhitespace(builder.Text, ref scan);
+               }
+
+               if (scan >= builder.Length || builder.Text[scan] != ')')
+               {
+                  return false;
+               }
+            }
+         }
+
+         if (!LinkScanUtils.TryParseInlineTarget(
+                builder.Text,
+                openParenIndex: 1,
+                out var closeParenIndex,
+                out var relUrlStart,
+                out urlLength,
+                out var relTitleStart,
+                out titleLength))
+         {
+            return false;
+         }
+
+         if (!builder.TryMapSingleLineRange(relUrlStart, urlLength, out urlStart))
+         {
+            return false;
+         }
+
+         if (relTitleStart != -1)
+         {
+            titleStart = builder.TryMapSingleLineRange(relTitleStart, titleLength, out var mappedTitleStart)
+               ? mappedTitleStart
+               : state.Context.AddMultilineTitle(builder.Text.Slice(relTitleStart, titleLength));
+         }
+
+         var globalCloseParen = builder.MapToGlobalOffset(closeParenIndex);
+         consumed = (globalCloseParen + 1) - state.GlobalOffset;
+         return true;
       }
-
-      if (!LinkScanUtils.TryParseInlineTarget(
-             builder.Text,
-             openParenIndex: 1,
-             out var closeParenIndex,
-             out var relUrlStart,
-             out urlLength,
-             out var relTitleStart,
-             out titleLength))
+      finally
       {
-         return false;
+         builder.Dispose();
       }
+   }
 
-      if (!builder.TryMapSingleLineRange(relUrlStart, urlLength, out urlStart))
-      {
-         return false;
-      }
-
-      if (relTitleStart != -1)
-      {
-         titleStart = builder.TryMapSingleLineRange(relTitleStart, titleLength, out var mappedTitleStart)
-            ? mappedTitleStart
-            : state.Context.AddMultilineTitle(builder.Text.Slice(relTitleStart, titleLength));
-      }
-
-      var globalCloseParen = builder.MapToGlobalOffset(closeParenIndex);
-      consumed = (globalCloseParen + 1) - state.GlobalOffset;
-      return true;
+   private static void AppendNextFragment(
+      scoped ref FragmentTextBuilder builder,
+      ReadOnlySpan<char> rawText,
+      ReadOnlySpan<MarkdownNode> nodes,
+      ref int fragIdx)
+   {
+      ref readonly var frag = ref nodes[fragIdx];
+      var fragEnd = frag.NextSiblingIndex != -1
+         ? FragmentTextBuilder.ExtendToLineEnd(rawText, frag.TextSpan.Start + frag.TextSpan.Length)
+         : frag.TextSpan.Start + frag.TextSpan.Length;
+      builder.AppendFragment(rawText, frag.TextSpan.Start, fragEnd - frag.TextSpan.Start);
+      fragIdx = frag.NextSiblingIndex;
    }
 
    private static bool TryParseFragmentedFullReference<TData>(
@@ -447,7 +576,7 @@ public sealed class LinkParser : IInlineParser
             return false;
          }
 
-         if (!char.IsWhiteSpace(c))
+         if (!LinkUtils.IsLinkLabelWhitespace(c))
          {
             hasNonWhitespace = true;
          }

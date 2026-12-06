@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Beskar.Markdown.Parsing.Interfaces;
 using Beskar.Markdown.Parsing.Models;
@@ -71,8 +72,8 @@ public sealed class EmphasisParser : IInlineParser
          ? DecodeBackwardRune(state.RawText, state.LineStart, state.GlobalOffset - 1)
          : new Rune('\n');
 
-      var isPrevSpace = Rune.IsWhiteSpace(prevRune);
-      var isNextSpace = Rune.IsWhiteSpace(nextRune);
+      var isPrevSpace = IsCommonMarkWhitespace(prevRune);
+      var isNextSpace = IsCommonMarkWhitespace(nextRune);
 
       var isPrevPunct = Rune.IsPunctuation(prevRune) || Rune.IsSymbol(prevRune);
       var isNextPunct = Rune.IsPunctuation(nextRune) || Rune.IsSymbol(nextRune);
@@ -92,9 +93,20 @@ public sealed class EmphasisParser : IInlineParser
       }
    }
 
+   private static bool IsCommonMarkWhitespace(Rune rune)
+   {
+      return rune.Value is ' ' or '\t' or '\n' or '\f' or '\r'
+         || Rune.GetUnicodeCategory(rune) == UnicodeCategory.SpaceSeparator;
+   }
+
    private static Rune DecodeForwardRune(ReadOnlySpan<char> text, int index)
    {
       var c = text[index];
+      if (c == '\0')
+      {
+         return Rune.ReplacementChar;
+      }
+
       if (!char.IsSurrogate(c))
       {
          return new Rune(c);
@@ -111,6 +123,11 @@ public sealed class EmphasisParser : IInlineParser
    private static Rune DecodeBackwardRune(ReadOnlySpan<char> text, int minIndex, int index)
    {
       var c = text[index];
+      if (c == '\0')
+      {
+         return Rune.ReplacementChar;
+      }
+
       if (!char.IsSurrogate(c))
       {
          return new Rune(c);

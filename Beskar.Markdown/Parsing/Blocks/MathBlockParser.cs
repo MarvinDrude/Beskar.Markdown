@@ -65,7 +65,13 @@ public sealed class MathBlockParser : IBlockParser
          closeEnd--;
       }
 
-      if (closeCount < fenceCount || IsEscaped(rawLine, closeEnd))
+      if (closeCount > 0 && IsEscaped(rawLine, closeEnd))
+      {
+         closeCount--;
+         closeEnd++;
+      }
+
+      if (closeCount < fenceCount)
       {
          // Not a self-contained math block — let Paragraph + MathInlineParser handle inline "$$...$$ text"
          return -1;
@@ -145,7 +151,13 @@ public sealed class MathBlockParser : IBlockParser
          closeEnd--;
       }
 
-      if (closeCount < fenceCount || IsEscaped(rawLine, closeEnd))
+      if (closeCount > 0 && IsEscaped(rawLine, closeEnd))
+      {
+         closeCount--;
+         closeEnd++;
+      }
+
+      if (closeCount < fenceCount)
       {
          return false;
       }

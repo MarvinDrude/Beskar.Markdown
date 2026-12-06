@@ -45,6 +45,10 @@ public sealed class MarkdownContext<TData>
 
    internal int VariableDepth { get; set; }
 
+   internal int FootnoteIdOffset { get; set; }
+
+   internal int NextSubFootnoteOffset { get; set; }
+
    internal ParserOptions? ParserOptions { get; set; }
 
    internal void ShareHeaderTrackingWith(MarkdownContext<TData> parent)
@@ -87,6 +91,8 @@ public sealed class MarkdownContext<TData>
       VariableResolver = null;
       Data = default;
       VariableDepth = 0;
+      FootnoteIdOffset = 0;
+      NextSubFootnoteOffset = 0;
       ParserOptions = null;
    }
 }

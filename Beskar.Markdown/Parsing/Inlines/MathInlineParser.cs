@@ -54,7 +54,7 @@ public sealed class MathInlineParser : IInlineParser
       ReadOnlySpan<char> text)
    {
       // Opening single '$' must not be followed by whitespace (prevents "$ 5 and $ 10" false positives)
-      if (text.Length < 3 || char.IsWhiteSpace(text[1]))
+      if (text.Length < 3 || char.IsWhiteSpace(text[1]) || parser.HasFailedLineFlag(InlineParser<TData>.FailedLineSingleMath))
       {
          return false;
       }
@@ -95,6 +95,7 @@ public sealed class MathInlineParser : IInlineParser
 
       if (closeIdx <= 1)
       {
+         parser.MarkFailedLineFlag(InlineParser<TData>.FailedLineSingleMath);
          return false;
       }
 
@@ -116,7 +117,7 @@ public sealed class MathInlineParser : IInlineParser
       scoped ref InlineParser<TData> parser,
       ReadOnlySpan<char> text)
    {
-      if (text.Length < 5)
+      if (text.Length < 5 || parser.HasFailedLineFlag(InlineParser<TData>.FailedLineDoubleMath))
       {
          parser.AddInlineNode(ref arena, parentIndex, NodeType.Text, state.GlobalOffset, 2);
          state.Advance(2);
@@ -155,6 +156,7 @@ public sealed class MathInlineParser : IInlineParser
 
       if (closeIdx <= 2)
       {
+         parser.MarkFailedLineFlag(InlineParser<TData>.FailedLineDoubleMath);
          // Consume the unmatched opening "$$" as literal text so the second '$' cannot open a single-dollar span
          parser.AddInlineNode(ref arena, parentIndex, NodeType.Text, state.GlobalOffset, 2);
          state.Advance(2);

@@ -39,6 +39,8 @@ public struct MarkdownNode
    public byte TaskListStatus; // 0: none, 1: unchecked, 2: checked
    [FieldOffset(29)]
    public byte ListItemSawBlankLine;
+   [FieldOffset(30)]
+   public byte ListItemHadNonBlankLine;
 
    // --- CodeBlock payload (NodeType.CodeBlock)
    [FieldOffset(24)]

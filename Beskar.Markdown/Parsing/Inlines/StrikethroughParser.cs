@@ -38,9 +38,15 @@ public sealed class StrikethroughParser : IInlineParser
          return false;
       }
 
-      var closeIdx = FindClosingDoubleTilde(text);
+      if (parser.HasFailedLineFlag(InlineParser<TData>.FailedLineStrikethrough))
+      {
+         return false;
+      }
+
+      var closeIdx = FindClosingDoubleTilde(text, options.EnableMathematics);
       if (closeIdx <= 2)
       {
+         parser.MarkFailedLineFlag(InlineParser<TData>.FailedLineStrikethrough);
          return false;
       }
 
@@ -56,8 +62,12 @@ public sealed class StrikethroughParser : IInlineParser
       return true;
    }
 
-   private static int FindClosingDoubleTilde(ReadOnlySpan<char> text)
+   private static int FindClosingDoubleTilde(ReadOnlySpan<char> text, bool enableMathematics)
    {
+      var noMoreAngle = false;
+      var noMoreSingleMath = false;
+      var noMoreDoubleMath = false;
+
       for (var i = 2; i < text.Length - 1; i++)
       {
          var c = text[i];
@@ -69,41 +79,39 @@ public sealed class StrikethroughParser : IInlineParser
 
          if (c == '`')
          {
-            var tickLen = 1;
-            while (i + tickLen < text.Length && text[i + tickLen] == '`') tickLen++;
-
-            var matchedClose = false;
-            var j = i + tickLen;
-            while (j < text.Length)
-            {
-               if (text[j] == '`')
-               {
-                  var closeLen = 0;
-                  while (j + closeLen < text.Length && text[j + closeLen] == '`') closeLen++;
-                  if (closeLen == tickLen)
-                  {
-                     i = j + closeLen - 1;
-                     matchedClose = true;
-                     break;
-                  }
-                  j += closeLen;
-               }
-               else
-               {
-                  j++;
-               }
-            }
-
-            if (!matchedClose)
-            {
-               i += tickLen - 1;
-            }
-
+            i = DelimitedInlineScanUtils.SkipCodeSpan(text, i);
             continue;
+         }
+
+         if (c == '<' && !noMoreAngle)
+         {
+            if (DelimitedInlineScanUtils.TrySkipAngleConstruct(text, i, out var angleEnd, ref noMoreAngle))
+            {
+               i = angleEnd;
+               continue;
+            }
+         }
+
+         if (enableMathematics && c == '$')
+         {
+            if (DelimitedInlineScanUtils.TrySkipMathSpan(text, i, out var mathEnd, ref noMoreSingleMath, ref noMoreDoubleMath))
+            {
+               i = mathEnd;
+               continue;
+            }
          }
 
          if (c == '~' && text[i + 1] == '~')
          {
+            if (i + 2 < text.Length && text[i + 2] == '~')
+            {
+               while (i + 1 < text.Length && text[i + 1] == '~')
+               {
+                  i++;
+               }
+               continue;
+            }
+
             return i;
          }
       }

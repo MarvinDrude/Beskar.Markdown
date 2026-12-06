@@ -72,7 +72,7 @@ public sealed class ListItemParser : IBlockParser
 
       if (state.IsBlank)
       {
-         if (node.FirstChildIndex == -1)
+         if (node.FirstChildIndex == -1 && node.ListItemHadNonBlankLine == 0)
          {
             return false;
          }

@@ -28,9 +28,18 @@ public sealed class MarkedParser : IInlineParser
          return true;
       }
 
-      var closeIdx = DelimitedInlineScanUtils.FindClosingDoubleDelimiter(text, '=');
+      if (parser.HasFailedLineFlag(InlineParser<TData>.FailedLineMarked))
+      {
+         return false;
+      }
+
+      var closeIdx = DelimitedInlineScanUtils.FindClosingDoubleDelimiter(text, '=', options.EnableMathematics, out var scannedToEnd);
       if (closeIdx <= 2)
       {
+         if (scannedToEnd)
+         {
+            parser.MarkFailedLineFlag(InlineParser<TData>.FailedLineMarked);
+         }
          return false;
       }
 

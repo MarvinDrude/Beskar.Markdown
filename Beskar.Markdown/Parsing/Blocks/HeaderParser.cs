@@ -158,7 +158,7 @@ public sealed class HeaderParser : IBlockParser
             var content = sourceText.Slice(span.Start, span.Length);
             var trimCount = 0;
 
-            while (trimCount < content.Length && char.IsWhiteSpace(content[content.Length - 1 - trimCount]))
+            while (trimCount < content.Length && content[content.Length - 1 - trimCount] is ' ' or '\t')
             {
                trimCount++;
             }

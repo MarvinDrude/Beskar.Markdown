@@ -25,7 +25,7 @@ public sealed class VariableParser : IInlineParser
       }
 
       var text = state.RemainingText;
-      if (text.Length < 4 || text[0] != '{' || text[1] != '{')
+      if (text.Length < 4 || text[0] != '{' || text[1] != '{' || parser.HasFailedLineFlag(InlineParser<TData>.FailedLineVariable))
       {
          return false;
       }
@@ -56,6 +56,7 @@ public sealed class VariableParser : IInlineParser
 
       if (closeIndex == -1)
       {
+         parser.MarkFailedLineFlag(InlineParser<TData>.FailedLineVariable);
          return false;
       }
 

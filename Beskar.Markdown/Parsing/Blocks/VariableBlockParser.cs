@@ -24,7 +24,7 @@ public sealed class VariableBlockParser : IBlockParser
 
       var rawLine = state.RawLine;
       var contentStart = state.FirstNonSpaceIndex;
-      var trimmed = rawLine[contentStart..].TrimEnd();
+      var trimmed = rawLine[contentStart..].TrimEnd(" \t");
 
       if (trimmed.Length < 4
           || trimmed[0] != '{'
@@ -65,7 +65,7 @@ public sealed class VariableBlockParser : IBlockParser
          return false;
       }
 
-      var trimmed = state.RawLine[state.FirstNonSpaceIndex..].TrimEnd();
+      var trimmed = state.RawLine[state.FirstNonSpaceIndex..].TrimEnd(" \t");
       if (trimmed.Length < 4
           || trimmed[0] != '{'
           || trimmed[1] != '{'

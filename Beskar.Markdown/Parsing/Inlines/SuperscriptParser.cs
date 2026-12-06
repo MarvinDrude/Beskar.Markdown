@@ -28,9 +28,18 @@ public sealed class SuperscriptParser : IInlineParser
          return true;
       }
 
-      var closeIdx = DelimitedInlineScanUtils.FindClosingSingleDelimiter(text, '^');
+      if (parser.HasFailedLineFlag(InlineParser<TData>.FailedLineSuperscript))
+      {
+         return false;
+      }
+
+      var closeIdx = DelimitedInlineScanUtils.FindClosingSingleDelimiter(text, '^', options.EnableMathematics, out var scannedToEnd);
       if (closeIdx <= 1)
       {
+         if (scannedToEnd)
+         {
+            parser.MarkFailedLineFlag(InlineParser<TData>.FailedLineSuperscript);
+         }
          return false;
       }
 

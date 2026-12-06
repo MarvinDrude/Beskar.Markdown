@@ -22,15 +22,19 @@ public sealed class EscapeCharParser : IInlineParser
       var text = state.RemainingText;
       if (text.Length < 2)
       {
-         var parentType = arena.GetReadOnlyRef(parentIndex).Type;
-         if (parentType is NodeType.Header || state.IsLastLine)
+         var nextOffset = state.GlobalOffset + 1;
+         var isFollowedByLineEnding = !state.IsLastLine
+            && nextOffset < state.RawText.Length
+            && state.RawText[nextOffset] is '\r' or '\n';
+
+         if (!isFollowedByLineEnding)
          {
             parser.AddInlineNode(ref arena, parentIndex, NodeType.Text, state.GlobalOffset, 1);
             state.Advance(1);
             return true;
          }
 
-         // Hard line break: trailing backslash before a continuing line inside the same block
+         // Hard line break: trailing backslash immediately before a line ending inside the same block
          parser.AddInlineNode(ref arena, parentIndex, NodeType.LineBreak, state.GlobalOffset, 1);
          state.Advance(1);
          return true;

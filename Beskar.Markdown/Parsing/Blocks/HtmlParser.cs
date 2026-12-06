@@ -33,8 +33,7 @@ public sealed class HtmlParser : IBlockParser
          return -1;
       }
 
-      if ((type == 7 || (type == 6 && line.StartsWith("</pre", StringComparison.OrdinalIgnoreCase)))
-          && matchContext.IsInterruptingParagraph)
+      if (type == 7 && matchContext.IsInterruptingParagraph)
       {
          return -1;
       }
@@ -123,17 +122,7 @@ public sealed class HtmlParser : IBlockParser
       }
 
       var type = GetHtmlBlockType(line);
-      if (type is -1 or 7)
-      {
-         return false;
-      }
-
-      if (type == 6 && line.StartsWith("</pre", StringComparison.OrdinalIgnoreCase))
-      {
-         return false;
-      }
-
-      return true;
+      return type is >= 1 and <= 6;
    }
 
    private static int GetHtmlBlockType(ReadOnlySpan<char> line)
@@ -148,11 +137,8 @@ public sealed class HtmlParser : IBlockParser
          return 1;
       }
 
-      var i = 1;
-      if (line.Length > 1 && line[1] == '/')
-      {
-         i = 2;
-      }
+      var isClosing = line.Length > 1 && line[1] == '/';
+      var i = isClosing ? 2 : 1;
 
       var nameStart = i;
       while (i < line.Length && (char.IsAsciiLetterOrDigit(line[i]) || line[i] == '-'))
@@ -164,7 +150,7 @@ public sealed class HtmlParser : IBlockParser
 
       var tagName = line[nameStart..i];
 
-      if (i < line.Length && line[i] is not (' ' or '>' or '/') && !char.IsWhiteSpace(line[i]))
+      if (i < line.Length && line[i] is not (' ' or '\t' or '>' or '/'))
       {
          return -1;
       }
@@ -172,8 +158,7 @@ public sealed class HtmlParser : IBlockParser
       if (IsBlockTag(tagName))
       {
          if (i == line.Length
-             || char.IsWhiteSpace(line[i])
-             || line[i] == '>'
+             || line[i] is ' ' or '\t' or '>'
              || (line[i] == '/' && i + 1 < line.Length && line[i + 1] == '>'))
          {
             return 6;
@@ -182,7 +167,13 @@ public sealed class HtmlParser : IBlockParser
          return -1;
       }
 
-      // Type 7: complete open or closing tag followed only by whitespace
+      // CommonMark §4.6 Type 7: open tags must NOT be pre, script, style, or textarea
+      if (!isClosing && IsType1TagName(tagName))
+      {
+         return -1;
+      }
+
+      // Type 7: complete open or closing tag followed only by ASCII spaces/tabs
       if (!HtmlTagUtils.TryParseCompleteTag(line, out var tagLength))
       {
          return -1;
@@ -190,7 +181,7 @@ public sealed class HtmlParser : IBlockParser
 
       for (var j = tagLength; j < line.Length; j++)
       {
-         if (!HtmlTagUtils.IsHtmlWhitespace(line[j]))
+         if (line[j] is not (' ' or '\t'))
          {
             return -1;
          }
@@ -208,7 +199,15 @@ public sealed class HtmlParser : IBlockParser
          : 0;
 
       if (len == 0) return false;
-      return line.Length == len || char.IsWhiteSpace(line[len]) || line[len] == '>';
+      return line.Length == len || line[len] is ' ' or '\t' or '>';
+   }
+
+   private static bool IsType1TagName(ReadOnlySpan<char> tagName)
+   {
+      return tagName.Equals("pre", StringComparison.OrdinalIgnoreCase)
+         || tagName.Equals("script", StringComparison.OrdinalIgnoreCase)
+         || tagName.Equals("style", StringComparison.OrdinalIgnoreCase)
+         || tagName.Equals("textarea", StringComparison.OrdinalIgnoreCase);
    }
 
    private static bool HasEndTag(ReadOnlySpan<char> line, int type)
@@ -244,8 +243,7 @@ public sealed class HtmlParser : IBlockParser
             "iframe" or "legend" or "li" or "link" or "main" or "menu" or "menuitem" or
             "nav" or "noframes" or "ol" or "optgroup" or "option" or "p" or "param" or
             "search" or "section" or "source" or "summary" or "table" or "tbody" or "td" or
-            "tfoot" or "th" or "thead" or "title" or "tr" or "track" or "ul" or
-            "script" or "pre" or "style" or "textarea" => true,
+            "tfoot" or "th" or "thead" or "title" or "tr" or "track" or "ul" => true,
          _ => false
       };
    }
