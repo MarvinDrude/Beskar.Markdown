@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+   <PropertyGroup>
+      <OutputType>Exe</OutputType>
+      <ServerGarbageCollection>true</ServerGarbageCollection>
+      <GarbageCollectionAdaptationMode>1</GarbageCollectionAdaptationMode>
+      <TieredPGO>true</TieredPGO>
+   </PropertyGroup>
+
+   <ItemGroup>
+      <ProjectReference Include="..\Beskar.Markdown\Beskar.Markdown.csproj" />
+   </ItemGroup>
+
+   <ItemGroup>
+      <None Include="..\Beskar.Markdown.Benchmarks\spec.md" Link="Datasets\spec.md">
+         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+      <None Include="..\Beskar.Markdown.Benchmarks\test.md" Link="Datasets\test.md">
+         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+      <None Include="..\Beskar.Markdown.Benchmarks\test2.md" Link="Datasets\test2.md">
+         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+   </ItemGroup>
+
+</Project>

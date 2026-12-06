@@ -723,4 +723,36 @@ Comparing direct UTF-8 rendering (`BeMarkdown.WriteHtmlUtf8` into a reusable `Ar
 | CommonMark.Net (Convert + UTF8)        | Test 2     |      48,477.1 ns |    1 |         - |         - |         - |   257456 B |
 | MarkdownSharp (Transform + UTF8)       | Test 2     |     744,357.0 ns |    3 |         - |         - |         - |  1121312 B |
 
+## Stress Test Runner (Multi-Core Throughput)
 
+The `Beskar.Markdown.StressTests` project measures sustained multi-core Markdown parsing and rendering throughput with live per-second telemetry (docs/s, input & output throughput, allocations, and GC pressure) across normal UTF-16 `string` and direct UTF-8 modes.
+
+### Usage Examples
+
+```powershell
+# Default suite on all cores (normal-html vs utf8-buffer vs utf8-span vs utf8-array)
+dotnet run -c Release --project Beskar.Markdown.StressTests
+
+# Endless soak test on all cores until Ctrl+C
+dotnet run -c Release --project Beskar.Markdown.StressTests -- --mode utf8-buffer --forever
+
+# Core scaling sweep (1, 2, 4, ..., all logical cores)
+dotnet run -c Release --project Beskar.Markdown.StressTests -- --mode utf8-buffer --scaling -d 5
+
+# Run every workload on multi-byte Unicode with all extensions enabled
+dotnet run -c Release --project Beskar.Markdown.StressTests -- --mode all --dataset unicode -o full
+
+# Stress test a custom markdown file or folder of .md files
+dotnet run -c Release --project Beskar.Markdown.StressTests -- --file README.md --mode utf8-buffer
+```
+
+### Multi-Core Results (.NET 11.0.0, AMD Ryzen 9 9950X3D2, 32 logical cores, `mixed` dataset)
+
+| Workload | Threads | Avg Input/s | Per-Core | Avg Output/s | Docs/s | Alloc/doc | vs Base |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Normal HTML (`string`) | 32 | 1.77 GB/s | 56.59 MB/s | 3.95 GB/s (UTF-16) | 96,869 | 42.8 KB | 1.00x |
+| UTF-8 HTML (`IBufferWriter`) | 32 | 4.18 GB/s | 133.61 MB/s | 4.72 GB/s (UTF-8) | 228,814 | 100 B | 2.36x |
+| UTF-8 HTML (`Span<byte>`) | 32 | 3.81 GB/s | 122.08 MB/s | 4.31 GB/s (UTF-8) | 209,051 | 100 B | 2.16x |
+| UTF-8 HTML (`byte[]`) | 32 | 2.24 GB/s | 71.73 MB/s | 2.53 GB/s (UTF-8) | 122,778 | 21.8 KB | 1.27x |
+
+With `--mode utf8-buffer --scaling`, throughput scaled from `257.66 MB/s` (1 thread) to `4.27 GB/s` (32 threads, `16.96x` speedup, `99–100 B/doc` allocated).

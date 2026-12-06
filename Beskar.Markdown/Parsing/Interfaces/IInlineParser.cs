@@ -4,11 +4,11 @@ namespace Beskar.Markdown.Parsing.Interfaces;
 
 public interface IInlineParser : IParser
 {
-   char TriggerChar { get; }
+   public char TriggerChar { get; }
 
-   char TriggerAltChar => '\0';
+   public char TriggerAltChar => '\0';
 
-   bool TryMatch<TData>(
+   public bool TryMatch<TData>(
       ref InlineState<TData> state,
       int parentIndex,
       ref MarkdownNodeArena arena,

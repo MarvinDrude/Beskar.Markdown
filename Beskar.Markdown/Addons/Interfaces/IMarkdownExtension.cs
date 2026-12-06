@@ -5,11 +5,11 @@ namespace Beskar.Markdown.Addons.Interfaces;
 
 public interface IMarkdownExtension
 {
-   INodeRenderer[] Renderers { get; set; }
+   public INodeRenderer[] Renderers { get; set; }
 
-   INodeRenderer[] PlainRenderers => [];
+   public INodeRenderer[] PlainRenderers => [];
 
-   IBlockParser[] BlockParsers => [];
+   public IBlockParser[] BlockParsers => [];
 
-   IInlineParser[] InlineParsers => [];
+   public IInlineParser[] InlineParsers => [];
 }
