@@ -20,7 +20,7 @@ public sealed class PlainHeaderRenderer : INodeRenderer
    {
       if (options.EnableSluggableHeaders)
       {
-         HeaderSlugHelper.RecordUniqueSlug(context, in current, nodes, rawText);
+         HeaderSlugHelper.RecordUniqueSlug(context, in current, nodes, rawText, options);
       }
 
       current.RenderChildren(context, rawText, nodes, ref writer, options);

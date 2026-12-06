@@ -524,7 +524,7 @@ public static partial class BeMarkdown
 
       try
       {
-         renderer.Render(context, in nodes, renderOptions, ref writer);
+         renderer.RenderCore(context, in nodes, renderOptions, ref writer);
 
          return renderOptions.SanitizerFunc is not null
             ? renderOptions.SanitizerFunc(writer.WrittenSpan)

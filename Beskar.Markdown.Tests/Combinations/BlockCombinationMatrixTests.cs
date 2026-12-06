@@ -53,7 +53,7 @@ public sealed class BlockCombinationMatrixTests
       "<pre><code class=\"language-foo&amp;bar\">code\n</code></pre>")]
    [Arguments(
       "```rust\nunclosed at eof",
-      "<pre><code class=\"language-rust\">unclosed at eof</code></pre>")]
+      "<pre><code class=\"language-rust\">unclosed at eof\n</code></pre>")]
    [Arguments(
       "```rust\nunclosed at eof\n",
       "<pre><code class=\"language-rust\">unclosed at eof\n</code></pre>")]

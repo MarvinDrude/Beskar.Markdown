@@ -74,6 +74,11 @@ public sealed class HtmlImageRenderer : INodeRenderer
             case NodeType.InlineCode:
                InlineCodeRenderHelper.WriteInlineCode(rawText, ref writer, in child, nodes, htmlEncode: true);
                break;
+            case NodeType.FootnoteReference:
+               writer.Write("[^");
+               writer.WriteMarkdownHtmlEncoded(child.TextSpan.Slice(rawText), encodeApostrophe: false);
+               writer.Write("]");
+               break;
             case NodeType.Variable:
                if (options.EnableVariables)
                {
@@ -81,7 +86,14 @@ public sealed class HtmlImageRenderer : INodeRenderer
                   var value = VariableRenderHelper.ResolveValue(context, varName);
                   if (!string.IsNullOrEmpty(value))
                   {
-                     writer.WriteMarkdownHtmlEncoded(value.AsSpan(), encodeApostrophe: false);
+                     if (child.VariableFormat == VariableFormat.Markdown)
+                     {
+                        WriteMarkdownAltVariable(context, value, ref writer, options);
+                     }
+                     else
+                     {
+                        writer.WriteMarkdownHtmlEncoded(value.AsSpan(), encodeApostrophe: false);
+                     }
                   }
                }
                break;
@@ -95,6 +107,24 @@ public sealed class HtmlImageRenderer : INodeRenderer
          }
 
          childIndex = child.NextSiblingIndex;
+      }
+   }
+
+   private static void WriteMarkdownAltVariable<TData>(
+      MarkdownContext<TData> context,
+      string value,
+      ref TextWriterIndentSlim writer,
+      RenderOptions options)
+   {
+      var mdWriter = new TextWriterIndentSlim(stackalloc char[128], stackalloc char[1]);
+      try
+      {
+         VariableRenderHelper.RenderPlainMarkdown(context, value, ref mdWriter, options);
+         writer.WriteMarkdownHtmlEncoded(mdWriter.WrittenSpan, encodeApostrophe: false);
+      }
+      finally
+      {
+         mdWriter.Dispose();
       }
    }
 }

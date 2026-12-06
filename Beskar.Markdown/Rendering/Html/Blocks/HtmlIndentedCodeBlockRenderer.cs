@@ -31,7 +31,7 @@ public sealed class HtmlIndentedCodeBlockRenderer : INodeRenderer
       if (language.Length > 0)
       {
          writer.Write("<pre><code class=\"language-");
-         writer.WriteHtmlDecodedAndEncoded(language);
+         writer.WriteHtmlDecodedAndEncoded(language, encodeApostrophe: false);
          writer.Write("\">");
       }
       else

@@ -47,6 +47,11 @@ public sealed class PlainImageRenderer : INodeRenderer
             case NodeType.InlineCode:
                InlineCodeRenderHelper.WriteInlineCode(rawText, ref writer, in child, nodes, htmlEncode: false);
                break;
+            case NodeType.FootnoteReference:
+               writer.Write("[^");
+               writer.WriteNullSafe(child.TextSpan.Slice(rawText));
+               writer.Write("]");
+               break;
             case NodeType.Variable:
                if (options.EnableVariables)
                {
@@ -54,7 +59,14 @@ public sealed class PlainImageRenderer : INodeRenderer
                   var value = VariableRenderHelper.ResolveValue(context, varName);
                   if (!string.IsNullOrEmpty(value))
                   {
-                     writer.WriteNullSafe(value.AsSpan());
+                     if (child.VariableFormat == VariableFormat.Markdown)
+                     {
+                        VariableRenderHelper.RenderPlainMarkdown(context, value, ref writer, options);
+                     }
+                     else
+                     {
+                        writer.WriteNullSafe(value.AsSpan());
+                     }
                   }
                }
                break;

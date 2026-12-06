@@ -1,3 +1,5 @@
+using System.Text;
+using Beskar.Markdown.Extensions;
 using Beskar.Markdown.Parsing.Models;
 using Beskar.Memory.Writers;
 
@@ -9,7 +11,8 @@ internal static class HeaderSlugHelper
       MarkdownContext<TData> context,
       in MarkdownNode header,
       ReadOnlySpan<MarkdownNode> nodes,
-      ReadOnlySpan<char> rawText)
+      ReadOnlySpan<char> rawText,
+      RenderOptions options)
    {
       var hasWrittenContent = false;
       var pendingHyphen = false;
@@ -20,11 +23,13 @@ internal static class HeaderSlugHelper
       try
       {
          GenerateSlugAndPlainText(
+            context,
             header.FirstChildIndex,
             ref slugWriter,
             ref plainTextWriter,
             nodes,
             rawText,
+            options,
             ref hasWrittenContent,
             ref pendingHyphen);
 
@@ -59,71 +64,211 @@ internal static class HeaderSlugHelper
       }
    }
 
-   private static void GenerateSlugAndPlainText(
+   private static void GenerateSlugAndPlainText<TData>(
+      MarkdownContext<TData> context,
       int childIdx,
       ref TextWriterIndentSlim slugWriter,
       ref TextWriterIndentSlim plainTextWriter,
       ReadOnlySpan<MarkdownNode> nodes,
       ReadOnlySpan<char> rawText,
+      RenderOptions options,
       ref bool hasWrittenContent,
       ref bool pendingHyphen)
    {
-      Span<char> charBuffer = stackalloc char[1];
+      Span<char> spaceBuf = [' '];
 
       while (childIdx != -1)
       {
          ref readonly var child = ref nodes[childIdx];
 
-         if (child.Type is NodeType.Text or NodeType.InlineCode or NodeType.Autolink or NodeType.MathInline)
+         switch (child.Type)
          {
-            var text = rawText.Slice(child.TextSpan.Start, child.TextSpan.Length);
-            plainTextWriter.Write(text);
-
-            for (var i = 0; i < text.Length; i++)
+            case NodeType.Text:
             {
-               var c = text[i];
-               if (char.IsLetterOrDigit(c))
+               var rawSlice = child.TextSpan.Slice(rawText);
+               if (rawSlice.IndexOfAny('\\', '&', '\0') == -1)
                {
-                  if (pendingHyphen)
-                  {
-                     charBuffer[0] = '-';
-                     slugWriter.Write(charBuffer);
-                     pendingHyphen = false;
-                  }
-
-                  charBuffer[0] = char.ToLowerInvariant(c);
-                  slugWriter.Write(charBuffer);
-                  hasWrittenContent = true;
+                  AppendPlainAndSlug(rawSlice, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
                }
-               else if (hasWrittenContent && c is ' ' or '-' or '_')
+               else
+               {
+                  AppendDecodedText(rawSlice, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+               }
+               break;
+            }
+
+            case NodeType.InlineCode:
+               AppendInlineCode(rawText, in child, nodes, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+               break;
+
+            case NodeType.Autolink:
+            case NodeType.MathInline:
+            {
+               var text = child.TextSpan.Slice(rawText);
+               AppendPlainAndSlug(text, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+               break;
+            }
+
+            case NodeType.Variable:
+               if (options.EnableVariables)
+               {
+                  var varName = child.TextSpan.Slice(rawText);
+                  var value = VariableRenderHelper.ResolveValue(context, varName);
+                  if (!string.IsNullOrEmpty(value))
+                  {
+                     if (child.VariableFormat == VariableFormat.Markdown)
+                     {
+                        AppendMarkdownVariable(context, value, options, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+                     }
+                     else
+                     {
+                        AppendPlainAndSlug(value.AsSpan(), ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+                     }
+                  }
+               }
+               break;
+
+            case NodeType.SoftBreak:
+            case NodeType.LineBreak:
+               plainTextWriter.Write(spaceBuf);
+               if (hasWrittenContent)
                {
                   pendingHyphen = true;
                }
-            }
-         }
-         else if (child.Type is NodeType.SoftBreak or NodeType.LineBreak)
-         {
-            charBuffer[0] = ' ';
-            plainTextWriter.Write(charBuffer);
-            if (hasWrittenContent)
-            {
-               pendingHyphen = true;
-            }
-         }
+               break;
 
-         if (child.FirstChildIndex != -1)
-         {
-            GenerateSlugAndPlainText(
-               child.FirstChildIndex,
-               ref slugWriter,
-               ref plainTextWriter,
-               nodes,
-               rawText,
-               ref hasWrittenContent,
-               ref pendingHyphen);
+            case NodeType.InlineHtml:
+               // Raw HTML tags do not contribute to plain text or slug
+               break;
+
+            default:
+               if (child.FirstChildIndex != -1)
+               {
+                  GenerateSlugAndPlainText(
+                     context,
+                     child.FirstChildIndex,
+                     ref slugWriter,
+                     ref plainTextWriter,
+                     nodes,
+                     rawText,
+                     options,
+                     ref hasWrittenContent,
+                     ref pendingHyphen);
+               }
+               break;
          }
 
          childIdx = child.NextSiblingIndex;
+      }
+   }
+
+   private static void AppendDecodedText(
+      ReadOnlySpan<char> rawSlice,
+      ref TextWriterIndentSlim slugWriter,
+      ref TextWriterIndentSlim plainTextWriter,
+      ref bool hasWrittenContent,
+      ref bool pendingHyphen)
+   {
+      var decodedWriter = new TextWriterIndentSlim(stackalloc char[Math.Clamp(rawSlice.Length, 32, 256)], stackalloc char[1]);
+      try
+      {
+         decodedWriter.WriteHtmlDecoded(rawSlice);
+         AppendPlainAndSlug(decodedWriter.WrittenSpan, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+      }
+      finally
+      {
+         decodedWriter.Dispose();
+      }
+   }
+
+   private static void AppendInlineCode(
+      ReadOnlySpan<char> rawText,
+      in MarkdownNode child,
+      ReadOnlySpan<MarkdownNode> nodes,
+      ref TextWriterIndentSlim slugWriter,
+      ref TextWriterIndentSlim plainTextWriter,
+      ref bool hasWrittenContent,
+      ref bool pendingHyphen)
+   {
+      var codeWriter = new TextWriterIndentSlim(stackalloc char[128], stackalloc char[1]);
+      try
+      {
+         InlineCodeRenderHelper.WriteInlineCode(rawText, ref codeWriter, in child, nodes, htmlEncode: false);
+         AppendPlainAndSlug(codeWriter.WrittenSpan, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+      }
+      finally
+      {
+         codeWriter.Dispose();
+      }
+   }
+
+   private static void AppendMarkdownVariable<TData>(
+      MarkdownContext<TData> context,
+      string value,
+      RenderOptions options,
+      ref TextWriterIndentSlim slugWriter,
+      ref TextWriterIndentSlim plainTextWriter,
+      ref bool hasWrittenContent,
+      ref bool pendingHyphen)
+   {
+      var mdWriter = new TextWriterIndentSlim(stackalloc char[128], stackalloc char[1]);
+      try
+      {
+         VariableRenderHelper.RenderPlainMarkdown(context, value, ref mdWriter, options);
+         AppendPlainAndSlug(mdWriter.WrittenSpan, ref slugWriter, ref plainTextWriter, ref hasWrittenContent, ref pendingHyphen);
+      }
+      finally
+      {
+         mdWriter.Dispose();
+      }
+   }
+
+   private static void AppendPlainAndSlug(
+      scoped ReadOnlySpan<char> text,
+      ref TextWriterIndentSlim slugWriter,
+      ref TextWriterIndentSlim plainTextWriter,
+      ref bool hasWrittenContent,
+      ref bool pendingHyphen)
+   {
+      if (text.IsEmpty)
+      {
+         return;
+      }
+
+      plainTextWriter.WriteNullSafe(text);
+
+      Span<char> hyphenBuf = ['-'];
+      Span<char> runeBuf = stackalloc char[2];
+      var i = 0;
+
+      while (i < text.Length)
+      {
+         var status = Rune.DecodeFromUtf16(text[i..], out var rune, out var charsConsumed);
+         if (status != System.Buffers.OperationStatus.Done)
+         {
+            rune = Rune.ReplacementChar;
+            charsConsumed = 1;
+         }
+
+         if (Rune.IsLetterOrDigit(rune))
+         {
+            if (pendingHyphen)
+            {
+               slugWriter.Write(hyphenBuf);
+               pendingHyphen = false;
+            }
+
+            var lower = Rune.ToLowerInvariant(rune);
+            var written = lower.EncodeToUtf16(runeBuf);
+            slugWriter.Write(runeBuf[..written]);
+            hasWrittenContent = true;
+         }
+         else if (hasWrittenContent && rune.Value is ' ' or '-' or '_' or '\t' or '\n' or '\r')
+         {
+            pendingHyphen = true;
+         }
+
+         i += charsConsumed;
       }
    }
 }

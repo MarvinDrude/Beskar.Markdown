@@ -107,8 +107,26 @@ internal static class FootnoteRenderHelper
 
          writer.Write("[");
          WriteInt(ref writer, entry.Order, numBuf);
+         if (defNode.FirstChildIndex == -1)
+         {
+            writer.Write("]");
+            if (options.AddBlockNewLines || i + 1 < footnotes.Count)
+            {
+               writer.WriteLine();
+            }
+            continue;
+         }
+
          writer.Write("] ");
+         var beforeLen = writer.WrittenSpan.Length;
          defNode.RenderChildren(context, rawText, nodes, ref writer, options);
+
+         var written = writer.WrittenSpan[beforeLen..];
+         if ((options.AddBlockNewLines || i + 1 < footnotes.Count)
+             && (written.IsEmpty || written[^1] is not ('\r' or '\n')))
+         {
+            writer.WriteLine();
+         }
       }
    }
 

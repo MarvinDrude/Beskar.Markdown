@@ -24,7 +24,26 @@ internal static class CodeBlockRenderHelper
       if (current.CodeBlockUsesFragments == 0)
       {
          var text = current.TextSpan.Slice(rawText);
-         return options.CodeBlockRenderer.TryRender(context, ref writer, text, language);
+         if (text.IsEmpty || (text.IndexOf('\r') == -1 && text[^1] == '\n'))
+         {
+            return options.CodeBlockRenderer.TryRender(context, ref writer, text, language);
+         }
+
+         var normalizedBuffer = new BufferWriter<char>(text.Length + 1);
+         try
+         {
+            WriteNormalizedToBuffer(text, ref normalizedBuffer);
+            if (normalizedBuffer.WrittenSpan[^1] != '\n')
+            {
+               normalizedBuffer.Write(['\n']);
+            }
+
+            return options.CodeBlockRenderer.TryRender(context, ref writer, normalizedBuffer.WrittenSpan, language);
+         }
+         finally
+         {
+            normalizedBuffer.Dispose();
+         }
       }
 
       var buffer = new BufferWriter<char>(256);
@@ -86,9 +105,7 @@ internal static class CodeBlockRenderHelper
       {
          WriteNormalizedLineEndings(ref writer, text, htmlEncode);
 
-         if (span.Start + span.Length < rawText.Length
-             && rawText[span.Start + span.Length] is '\r' or '\n'
-             && text[^1] is not ('\r' or '\n'))
+         if (text[^1] is not ('\r' or '\n'))
          {
             writer.WriteLine();
          }
@@ -253,6 +270,33 @@ internal static class CodeBlockRenderHelper
       Span<char> spaces = stackalloc char[count];
       spaces.Fill(' ');
       writer.Write(spaces);
+   }
+
+   private static void WriteNormalizedToBuffer(ReadOnlySpan<char> text, ref BufferWriter<char> buffer)
+   {
+      var pos = 0;
+      while (pos < text.Length)
+      {
+         var rel = text[pos..].IndexOf('\r');
+         if (rel == -1)
+         {
+            buffer.Write(text[pos..]);
+            return;
+         }
+
+         var abs = pos + rel;
+         if (abs > pos)
+         {
+            buffer.Write(text[pos..abs]);
+         }
+
+         buffer.Write(['\n']);
+         pos = abs + 1;
+         if (pos < text.Length && text[pos] == '\n')
+         {
+            pos++;
+         }
+      }
    }
 
    private static void WriteNormalizedLineEndings(

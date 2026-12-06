@@ -30,9 +30,11 @@ public sealed class PlainListItemRenderer : INodeRenderer
          }
       }
 
+      var beforeLen = writer.WrittenSpan.Length;
       current.RenderChildren(context, rawText, nodes, ref writer, options);
 
-      if (options.AddBlockNewLines)
+      var written = writer.WrittenSpan[beforeLen..];
+      if (options.AddBlockNewLines && (written.IsEmpty || written[^1] is not ('\r' or '\n')))
       {
          writer.WriteLine();
       }

@@ -27,9 +27,11 @@ public sealed class PlainIndentedCodeBlockRenderer : INodeRenderer
          return;
       }
 
+      var beforeLen = writer.WrittenSpan.Length;
       CodeBlockRenderHelper.WriteIndentedContent(rawText, ref writer, in current, nodes, htmlEncode: false);
 
-      if (options.AddBlockNewLines)
+      var written = writer.WrittenSpan[beforeLen..];
+      if (options.AddBlockNewLines && (written.IsEmpty || written[^1] is not ('\r' or '\n')))
       {
          writer.WriteLine();
       }

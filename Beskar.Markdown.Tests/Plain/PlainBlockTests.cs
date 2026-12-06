@@ -86,7 +86,7 @@ public sealed class PlainBlockTests
       var result = BeMarkdown.ToPlainText(markdown, renderOptions: renderOptions);
       var normalized = result.Replace("\r\n", "\n");
 
-      await Assert.That(normalized).IsEqualTo("var a = 1;\nvar b = 2;\n\n");
+      await Assert.That(normalized).IsEqualTo("var a = 1;\nvar b = 2;\n");
    }
 
    [Test]

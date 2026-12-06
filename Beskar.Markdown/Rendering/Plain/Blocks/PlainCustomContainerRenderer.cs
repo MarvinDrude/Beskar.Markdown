@@ -20,7 +20,10 @@ public sealed class PlainCustomContainerRenderer : INodeRenderer
       if (current.ContainerTitleStart >= 0 && current.ContainerTitleLength > 0)
       {
          writer.WriteHtmlDecoded(rawText.Slice(current.ContainerTitleStart, current.ContainerTitleLength));
-         writer.WriteLine();
+         if (current.FirstChildIndex != -1 || options.AddBlockNewLines)
+         {
+            writer.WriteLine();
+         }
       }
 
       current.RenderChildren(context, rawText, nodes, ref writer, options);

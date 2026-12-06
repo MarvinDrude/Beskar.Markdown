@@ -36,10 +36,10 @@ public sealed class ReproductionTests
    }
 
    [Test]
-   public Task HardLineBreakWithTab()
+   public Task SoftLineBreakWithTrailingTab()
    {
       const string markdown = "foo\t\nbaz";
-      const string expectedHtml = "<p>foo<br />\nbaz</p>\n";
+      const string expectedHtml = "<p>foo\nbaz</p>\n";
 
       var renderOptions = RenderOptions.HtmlDefault;
       return MarkdownAssert.RendersHtml(markdown, expectedHtml, renderOptions: renderOptions);

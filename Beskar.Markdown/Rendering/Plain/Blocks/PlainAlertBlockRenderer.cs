@@ -27,7 +27,11 @@ public sealed class PlainAlertBlockRenderer : INodeRenderer
          _ => "Note"
       };
 
-      writer.WriteLine(title);
+      writer.Write(title);
+      if (current.FirstChildIndex != -1 || options.AddBlockNewLines)
+      {
+         writer.WriteLine();
+      }
       current.RenderChildren(context, rawText, nodes, ref writer, options);
    }
 }

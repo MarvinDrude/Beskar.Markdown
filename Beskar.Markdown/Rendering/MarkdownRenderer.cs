@@ -15,6 +15,48 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
       RenderOptions options,
       ref TextWriterIndentSlim writer)
    {
+      if (options.SanitizerFunc is null)
+      {
+         RenderCore(context, in nodes, options, ref writer);
+         return;
+      }
+
+      if (nodes.IsEmpty)
+      {
+         var sanitizedEmpty = options.SanitizerFunc(ReadOnlySpan<char>.Empty);
+         if (!string.IsNullOrEmpty(sanitizedEmpty))
+         {
+            writer.Write(sanitizedEmpty.AsSpan());
+         }
+
+         return;
+      }
+
+      var initialCharBufferLength = Math.Clamp(_rawText.Length * 2, 128, 1024);
+      var tempWriter = new TextWriterIndentSlim(stackalloc char[initialCharBufferLength], stackalloc char[8]);
+
+      try
+      {
+         RenderCore(context, in nodes, options, ref tempWriter);
+         var sanitized = options.SanitizerFunc(tempWriter.WrittenSpan);
+
+         if (!string.IsNullOrEmpty(sanitized))
+         {
+            writer.Write(sanitized.AsSpan());
+         }
+      }
+      finally
+      {
+         tempWriter.Dispose();
+      }
+   }
+
+   internal void RenderCore<TData>(
+      MarkdownContext<TData> context,
+      scoped in ReadOnlySpan<MarkdownNode> nodes,
+      RenderOptions options,
+      ref TextWriterIndentSlim writer)
+   {
       if (nodes.IsEmpty)
       {
          return;
@@ -48,7 +90,7 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
 
       try
       {
-         Render(context, in nodes, options, ref writer);
+         RenderCore(context, in nodes, options, ref writer);
          return options.SanitizerFunc is not null
             ? options.SanitizerFunc(writer.WrittenSpan)
             : writer.ToString();
@@ -79,7 +121,7 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
 
       try
       {
-         Render(context, in nodes, options, ref writer);
+         RenderCore(context, in nodes, options, ref writer);
 
          var outputChars = options.SanitizerFunc is not null
             ? options.SanitizerFunc(writer.WrittenSpan).AsSpan()
@@ -113,7 +155,7 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
 
       try
       {
-         Render(context, in nodes, options, ref writer);
+         RenderCore(context, in nodes, options, ref writer);
 
          var outputChars = options.SanitizerFunc is not null
             ? options.SanitizerFunc(writer.WrittenSpan).AsSpan()
@@ -153,7 +195,7 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
 
       try
       {
-         Render(context, in nodes, options, ref writer);
+         RenderCore(context, in nodes, options, ref writer);
 
          var outputChars = options.SanitizerFunc is not null
             ? options.SanitizerFunc(writer.WrittenSpan).AsSpan()
@@ -184,7 +226,7 @@ public readonly ref struct MarkdownRenderer(ReadOnlySpan<char> rawText)
 
       try
       {
-         Render(context, in nodes, options, ref writer);
+         RenderCore(context, in nodes, options, ref writer);
 
          var outputChars = options.SanitizerFunc is not null
             ? options.SanitizerFunc(writer.WrittenSpan).AsSpan()

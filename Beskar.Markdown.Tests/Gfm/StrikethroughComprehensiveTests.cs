@@ -9,7 +9,7 @@ public sealed class StrikethroughComprehensiveTests
    [Arguments("~~hello world~~", "<p><del>hello world</del></p>")]
    [Arguments("before ~~mid~~ after", "<p>before <del>mid</del> after</p>")]
    [Arguments("~~one~~ and ~~two~~", "<p><del>one</del> and <del>two</del></p>")]
-   [Arguments("~~a~~~~b~~", "<p><del>a</del><del>b</del></p>")]
+   [Arguments("~~a~~~~b~~", "<p><del>a~~~~b</del></p>")]
    [Arguments("~~🎉 emoji~~", "<p><del>🎉 emoji</del></p>")]
    [Arguments("~~café &amp; naïve~~", "<p><del>café &amp; naïve</del></p>")]
    [Arguments("~~a\\~~b~~", "<p><del>a~~b</del></p>")]

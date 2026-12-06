@@ -18,6 +18,11 @@ public sealed class HtmlVariableRenderer : INodeRenderer
       ReadOnlySpan<MarkdownNode> nodes,
       RenderOptions options)
    {
+      if (!options.EnableVariables)
+      {
+         return;
+      }
+
       var nameSpan = current.TextSpan.Slice(rawText);
       if (nameSpan.IsEmpty)
       {

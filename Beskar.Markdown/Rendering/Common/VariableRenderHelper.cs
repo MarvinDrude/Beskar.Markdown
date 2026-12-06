@@ -79,7 +79,28 @@ internal static class VariableRenderHelper
       RenderOptions options,
       bool isBlock)
    {
-      if (context.VariableDepth >= options.MaxVariableDepth)
+      RenderMarkdownCore(context, value, ref writer, options, isBlock, options.MaxVariableDepth);
+   }
+
+   public static void RenderPlainMarkdown<TData>(
+      MarkdownContext<TData> context,
+      string value,
+      ref TextWriterIndentSlim writer,
+      RenderOptions options)
+   {
+      var plainOptions = _plainAltOptions ??= CreatePlainAltOptions();
+      RenderMarkdownCore(context, value, ref writer, plainOptions, isBlock: false, options.MaxVariableDepth);
+   }
+
+   private static void RenderMarkdownCore<TData>(
+      MarkdownContext<TData> context,
+      string value,
+      ref TextWriterIndentSlim writer,
+      RenderOptions options,
+      bool isBlock,
+      int maxVariableDepth)
+   {
+      if (context.VariableDepth >= maxVariableDepth)
       {
          return;
       }
@@ -94,11 +115,16 @@ internal static class VariableRenderHelper
 
       using var nodeBufferOwner = new SpanOwner<MarkdownNode>(initialNodeCount);
       using var subParser = new MarkdownParser<TData>(span, nodeBufferOwner.Span);
+      var footnoteOffset = Math.Max(
+         context.NextSubFootnoteOffset,
+         context.HasOrderedFootnotes ? context.FootnoteIdOffset + context.OrderedFootnotes.Count : context.FootnoteIdOffset);
+
       var subContext = new MarkdownContext<TData>
       {
          Data = context.Data,
          VariableResolver = context.VariableResolver,
-         VariableDepth = context.VariableDepth + 1
+         VariableDepth = context.VariableDepth + 1,
+         FootnoteIdOffset = footnoteOffset
       };
 
       if (options.EnableSluggableHeaders)
@@ -116,20 +142,59 @@ internal static class VariableRenderHelper
 
       subParser.ParseInto(subContext, parserOptions, allowFrontMatter: false);
 
+      if (subContext.HasOrderedFootnotes)
+      {
+         context.NextSubFootnoteOffset = footnoteOffset + subContext.OrderedFootnotes.Count;
+      }
+
       var subNodes = subParser.WrittenNodes;
       if (!isBlock && subNodes.Length > 1 && subNodes[0].Type == NodeType.Document)
       {
-         var firstChildIdx = subNodes[0].FirstChildIndex;
-         if (firstChildIdx != -1
-             && subNodes[firstChildIdx].NextSiblingIndex == -1
-             && subNodes[firstChildIdx].Type == NodeType.Paragraph)
+         var singleParaIdx = FindSingleStructuralParagraph(subNodes, subNodes[0].FirstChildIndex);
+         if (singleParaIdx != -1)
          {
-            subNodes[firstChildIdx].RenderChildren(subContext, span, subNodes, ref writer, options);
+            subNodes[singleParaIdx].RenderChildren(subContext, span, subNodes, ref writer, options);
             return;
          }
       }
 
       var subRenderer = new MarkdownRenderer(span);
-      subRenderer.Render(subContext, in subNodes, options, ref writer);
+      subRenderer.RenderCore(subContext, in subNodes, options, ref writer);
+   }
+
+   private static RenderOptions? _plainAltOptions;
+
+   private static RenderOptions CreatePlainAltOptions()
+   {
+      var plain = RenderOptions.PlainDefault;
+      plain.AddBlockNewLines = false;
+      plain.EnableVariables = true;
+      return plain;
+   }
+
+   private static int FindSingleStructuralParagraph(ReadOnlySpan<MarkdownNode> nodes, int firstChildIdx)
+   {
+      var foundParaIdx = -1;
+      var childIdx = firstChildIdx;
+      while (childIdx != -1)
+      {
+         ref readonly var child = ref nodes[childIdx];
+         if (child.Type == NodeType.LinkReferenceDefinition)
+         {
+            childIdx = child.NextSiblingIndex;
+            continue;
+         }
+
+         if (child.Type == NodeType.Paragraph && foundParaIdx == -1)
+         {
+            foundParaIdx = childIdx;
+            childIdx = child.NextSiblingIndex;
+            continue;
+         }
+
+         return -1;
+      }
+
+      return foundParaIdx;
    }
 }

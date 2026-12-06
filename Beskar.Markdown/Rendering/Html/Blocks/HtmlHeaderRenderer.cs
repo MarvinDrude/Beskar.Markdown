@@ -23,7 +23,7 @@ public sealed class HtmlHeaderRenderer : INodeRenderer
       if (options.EnableSluggableHeaders)
       {
          writer.Write(GetOpenTagWithId(level));
-         var slug = HeaderSlugHelper.RecordUniqueSlug(context, in current, nodes, rawText);
+         var slug = HeaderSlugHelper.RecordUniqueSlug(context, in current, nodes, rawText, options);
          writer.Write(slug);
          writer.Write("\">");
       }

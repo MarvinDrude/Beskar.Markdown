@@ -20,6 +20,7 @@ public sealed class PlainMathBlockRenderer : INodeRenderer
       if (current.MathBlockUsesFragments == 1)
       {
          var childIdx = current.FirstChildIndex;
+         var wroteAny = false;
          while (childIdx != -1)
          {
             ref readonly var child = ref nodes[childIdx];
@@ -30,8 +31,18 @@ public sealed class PlainMathBlockRenderer : INodeRenderer
                continue;
             }
 
+            if (wroteAny)
+            {
+               writer.WriteLine();
+            }
+
             WriteSpaces(ref writer, child.LeadingVirtualSpaces);
             writer.WriteNullSafe(child.TextSpan.Slice(rawText));
+            wroteAny = true;
+         }
+
+         if (wroteAny && options.AddBlockNewLines)
+         {
             writer.WriteLine();
          }
       }

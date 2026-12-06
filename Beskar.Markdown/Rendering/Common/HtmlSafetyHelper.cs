@@ -168,7 +168,7 @@ internal static class HtmlSafetyHelper
 
       // Decode & normalize up to the first 64 non-control characters to inspect the scheme safely with 0 heap alloc
       Span<char> normalized = stackalloc char[64];
-      var len = NormalizeForSchemeCheck(url, processEscapes, normalized);
+      var len = NormalizeForSchemeCheck(url, processEscapes, normalized, out var nextRawIndex);
       if (len == 0)
       {
          return true;
@@ -195,6 +195,13 @@ internal static class HtmlSafetyHelper
 
       if (colonIdx == -1)
       {
+         // If the URL was longer than 64 normalized chars, continue scanning without allocating
+         // so a scheme >= 64 chars cannot bypass the allowlist by failing open.
+         if (nextRawIndex < url.Length)
+         {
+            return !HasSchemeColonBeforePathDelimiter(url[nextRawIndex..], processEscapes);
+         }
+
          return true;
       }
 
@@ -337,10 +344,20 @@ internal static class HtmlSafetyHelper
 
    private static int NormalizeForSchemeCheck(ReadOnlySpan<char> url, bool processEscapes, Span<char> dest)
    {
+      return NormalizeForSchemeCheck(url, processEscapes, dest, out _);
+   }
+
+   private static int NormalizeForSchemeCheck(
+      ReadOnlySpan<char> url,
+      bool processEscapes,
+      Span<char> dest,
+      out int nextRawIndex)
+   {
       var count = 0;
       Span<char> entityBuf = stackalloc char[2];
+      var i = 0;
 
-      for (var i = 0; i < url.Length && count < dest.Length; i++)
+      for (; i < url.Length && count < dest.Length; i++)
       {
          var c = url[i];
 
@@ -377,7 +394,48 @@ internal static class HtmlSafetyHelper
          dest[count++] = c;
       }
 
+      nextRawIndex = i;
       return count;
+   }
+
+   private static bool HasSchemeColonBeforePathDelimiter(ReadOnlySpan<char> rest, bool processEscapes)
+   {
+      Span<char> entityBuf = stackalloc char[2];
+      for (var i = 0; i < rest.Length; i++)
+      {
+         var c = rest[i];
+
+         if (processEscapes && c == '\\' && i + 1 < rest.Length && CharClassifier.IsAsciiPunctuation(rest[i + 1]))
+         {
+            c = rest[++i];
+            if (c == ':') return true;
+            if (c is '/' or '?' or '#') return false;
+            continue;
+         }
+
+         if (processEscapes && c == '&' && SpanUtils.TryParseEntity(rest[i..], entityBuf, out var decoded, out var consumed))
+         {
+            for (var d = 0; d < decoded.Length; d++)
+            {
+               var dc = decoded[d];
+               if (dc == ':') return true;
+               if (dc is '/' or '?' or '#') return false;
+            }
+
+            i += consumed - 1;
+            continue;
+         }
+
+         if (c <= ' ')
+         {
+            continue;
+         }
+
+         if (c == ':') return true;
+         if (c is '/' or '?' or '#') return false;
+      }
+
+      return false;
    }
 
    private static bool IsDisallowedTagAt(ReadOnlySpan<char> text, int ltIdx)
