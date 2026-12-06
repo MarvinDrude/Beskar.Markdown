@@ -345,6 +345,7 @@ public sealed class MarkdownOptionBuilder
    /// <param name="extension">The extension to add.</param>
    public MarkdownOptionBuilder WithExtension(IMarkdownExtension extension)
    {
+      ArgumentNullException.ThrowIfNull(extension);
       return WithExtensions(extension);
    }
 
@@ -354,6 +355,11 @@ public sealed class MarkdownOptionBuilder
    /// <param name="extensions">The extensions to add.</param>
    public MarkdownOptionBuilder WithExtensions(params ReadOnlySpan<IMarkdownExtension> extensions)
    {
+      for (var i = 0; i < extensions.Length; i++)
+      {
+         ArgumentNullException.ThrowIfNull(extensions[i], nameof(extensions));
+      }
+
       _extensions.AddRange(extensions);
       return this;
    }

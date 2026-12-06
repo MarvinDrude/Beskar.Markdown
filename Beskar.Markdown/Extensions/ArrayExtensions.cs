@@ -24,25 +24,23 @@ public static class ArrayExtensions
       
       public void WriteDebugString(ReadOnlySpan<char> rawText, ref TextWriterIndentSlim writer, int nodeIndex)
       {
-         if (nodeIndex == -1 || nodeIndex >= nodes.Length) return;
-         var node = nodes[nodeIndex];
-         
-         
-         var textSnippet = node.TextSpan.Slice(rawText).ToString()
-            .Replace("\r\n", "\\n").Replace("\n", "\\n");
-
-         writer.WriteLineInterpolated($"└─ [{nodeIndex}] {node.Type} (\"{textSnippet}\")");
-
-         if (node.FirstChildIndex != -1)
+         while ((uint)nodeIndex < (uint)nodes.Length)
          {
-            writer.UpIndent();
-            nodes.WriteDebugString(rawText, ref writer, node.FirstChildIndex);
-            writer.DownIndent();
-         }
+            var node = nodes[nodeIndex];
 
-         if (node.NextSiblingIndex != -1)
-         {
-            nodes.WriteDebugString(rawText, ref writer, node.NextSiblingIndex);
+            var textSnippet = node.TextSpan.Slice(rawText).ToString()
+               .Replace("\r\n", "\\n").Replace("\n", "\\n");
+
+            writer.WriteLineInterpolated($"└─ [{nodeIndex}] {node.Type} (\"{textSnippet}\")");
+
+            if (node.FirstChildIndex != -1)
+            {
+               writer.UpIndent();
+               nodes.WriteDebugString(rawText, ref writer, node.FirstChildIndex);
+               writer.DownIndent();
+            }
+
+            nodeIndex = node.NextSiblingIndex;
          }
       }
    }

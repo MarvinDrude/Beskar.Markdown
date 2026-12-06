@@ -52,7 +52,7 @@
 - **Modern C#**: Built for modern .NET, taking advantage of the latest language and runtime optimizations.
 - **Simplicity**: A clean, easy-to-use API that gets the job done without unnecessary complexity.
 - **NativeAOT & Trimming Ready**: 100% reflection-free (`IsAotCompatible` & `IsTrimmable`).
-- **Tests**: 2,110 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 2,212 passing tests (652 **CommonMark** Spec Tests)
 
 ## Motivation
 

@@ -6,5 +6,9 @@ public abstract class BaseBlockExtension : BaseMarkdownExtension
 {
    public IBlockParser[] Parsers { get; set; } = [];
 
-   public override IBlockParser[] BlockParsers => Parsers;
+   public override IBlockParser[] BlockParsers
+   {
+      get => Parsers;
+      set => Parsers = value;
+   }
 }
