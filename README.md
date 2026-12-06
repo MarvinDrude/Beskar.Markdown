@@ -107,7 +107,7 @@ Console.WriteLine(html);
 - **Easy to Use**: A clean, intuitive API that makes Markdown processing straightforward.
 - **Extensible**: Easily add support for new Markdown features or extensions.
 - **Direct UTF-8 Output**: Render HTML or plain text directly to `IBufferWriter<byte>`, `Stream`, `Span<byte>`, or `byte[]` without intermediate `string` allocations (supports all extensions, variables, sanitizers, and contextual rendering).
-- **Opt-In Extensions**: Built-in opt-in support for Safe HTML & URL filtering (`WithSafeMode`, `WithDisableHtml`, `WithGfmTagFilter`, `WithSafeUrlFilter`, `WithExternalLinkAttributes`, `WithBaseUrl`, `WithLinkRewriter`), GFM bare autolinks (`WithAutoLinks`), GitHub alert blocks (`WithAlertBlocks`), soft-break-as-`<br />` (`WithSoftBreakAsHardBreak`), footnotes (`WithFootnotes`), LaTeX/KaTeX math (`WithMathematics`), custom containers (`WithCustomContainers`), and emphasis extras (`WithEmphasisExtras`) — all disabled by default for zero overhead on the CommonMark path.
+- **Opt-In Extensions**: Built-in extensions for safe HTML/URL filtering, bare autolinks, GitHub alerts, footnotes, math, custom containers, and emphasis extras. All disabled by default so you don't pay for what you don't use.
 - **Frontmatter**: Built-in support for parsing YAML/TOML frontmatter (`---`, `...`, `+++`), raw frontmatter access, and custom span handlers.
 - **NativeAOT Ready**: Marked `IsAotCompatible` and `IsTrimmable` with zero reflection.
 - **Sluggable Headers**: Automatically generate `id` attributes for headers.
@@ -137,29 +137,29 @@ Console.WriteLine(html);
     - Strikethrough
     - Images
 
-### Optional Built-In Extensions (Opt-In)
-All extensions below are **disabled by default** to keep standard CommonMark rendering as fast and allocation-free as possible, and can be enabled via `MarkdownOptionBuilder`:
+### Optional Extensions
+
+Disabled by default so standard CommonMark stays fast. Enable what you need with `MarkdownOptionBuilder`:
 
 - **Blocks & Document**:
-    - **YAML / TOML Frontmatter** (`WithFrontMatter()`, `WithRawFrontMatter()`, `WithFrontMatter(FrontMatterHandler)`) — parses `--- ... ---`, `--- ... ...`, or `+++ ... +++` metadata into `Context.FrontMatter`, exposes `Context.RawFrontMatter`, or hands the raw `ReadOnlySpan<char>` to a custom handler
-    - **GitHub Alert / Callout Blocks** (`WithAlertBlocks()`) — renders `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and `[!CAUTION]` callouts
-    - **Custom Containers / Admonitions** (`WithCustomContainers()`) — renders fenced `:::warning [Title] ... :::` blocks (with arbitrary nested fence depths) as `<div class="...">`
-    - **Mathematics / LaTeX** (`WithMathematics()`) — renders inline `$...$` / `$$...$$` as `<span class="math">` and display `$$ ... $$` blocks as `<div class="math">` without Markdown mangling `_` or `*`
-    - **Footnotes** (`WithFootnotes()`) — parses `[^1]` references and `[^1]: ...` definitions (including multi-paragraph and nested blocks) with reading-order numbering and back-links
-    - **Template Variables** (`WithVariables()`) — expands block and inline `{{name}}`, `{{name:md}}`, and `{{name::html}}` placeholders
+    - Frontmatter (`WithFrontMatter`, `WithRawFrontMatter`) for YAML (`---`) and TOML (`+++`)
+    - GitHub alerts (`WithAlertBlocks`) for `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`
+    - Custom containers (`WithCustomContainers`) for fenced `:::name ... :::` blocks
+    - Math (`WithMathematics`) for inline `$...$` and display `$$...$$` blocks
+    - Footnotes (`WithFootnotes`) for `[^1]` references and definitions
+    - Template variables (`WithVariables`) for `{{name}}`, `{{name:md}}`, and `{{name::html}}`
 - **Inlines & Rendering**:
-    - **GFM Bare Autolinks** (`WithAutoLinks()`) — automatically links bare `http://`, `https://`, `www.`, and email addresses per GFM §6.5
-    - **Emphasis Extras** (`WithEmphasisExtras()`) — adds `==marked==` (`<mark>`), `++inserted++` (`<ins>`), `^superscript^` (`<sup>`), and `~subscript~` (`<sub>`) alongside `~~strikethrough~~`
-    - **Soft Breaks as Hard `<br />`** (`WithSoftBreakAsHardBreak()`) — renders single newlines inside paragraphs as `<br />`
-    - **Sluggable Headers** (`WithSluggableHeaders()`) — generates unique heading `id` attributes and populates `Context.Headers`
-    - **Code Block Interception** (`WithCodeBlockRenderer(...)`) — intercepts fenced and indented code blocks for custom syntax highlighting or diagram wrappers
-- **Safe HTML & Link Controls**:
-    - **Safe Mode Preset** (`WithSafeMode()`) — enables `WithDisableHtml()`, `WithSafeUrlFilter()`, and `rel="noopener noreferrer"` on external links in one call
-    - **Disable Raw HTML** (`WithDisableHtml()`) — escapes raw HTML blocks, inline HTML, and raw HTML variables
-    - **GFM Tagfilter** (`WithGfmTagFilter()`) — escapes the 9 GFM §6.11 disallowed HTML tags (`<script>`, `<iframe>`, `<style>`, `<textarea>`, `<title>`, `<xmp>`, `<noembed>`, `<noframes>`, `<plaintext>`) while keeping safe HTML
-    - **Safe URL Filter** (`WithSafeUrlFilter()`) — blocks dangerous URL schemes (`javascript:`, `vbscript:`, `file:`, non-raster `data:`) in links, images, and autolinks
-    - **External Link Attributes** (`WithExternalLinkAttributes(rel, openInNewTab)`) — emits `rel="..."` and/or `target="_blank"` on external links
-    - **Base URL & URL Rewriting** (`WithBaseUrl(...)`, `WithLinkRewriter(...)`) — resolves relative URLs or rewrites rendered link and image URLs
+    - Bare autolinks (`WithAutoLinks`) for URLs and emails
+    - Emphasis extras (`WithEmphasisExtras`) for `==marked==`, `++inserted++`, `^sup^`, and `~sub~`
+    - Soft breaks as `<br />` (`WithSoftBreakAsHardBreak`)
+    - Header slugs (`WithSluggableHeaders`)
+    - Custom code block renderer (`WithCodeBlockRenderer`)
+- **HTML & Link Safety**:
+    - Safe mode preset (`WithSafeMode`)
+    - Escape raw HTML (`WithDisableHtml`) or GFM tagfilter (`WithGfmTagFilter`)
+    - Safe URL filter (`WithSafeUrlFilter`)
+    - External link attributes (`WithExternalLinkAttributes`)
+    - Base URL and link rewriting (`WithBaseUrl`, `WithLinkRewriter`)
 
 ```csharp
 var options = MarkdownOptionBuilder.Create()
