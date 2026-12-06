@@ -11,6 +11,8 @@
    No external runtime dependencies besides <b>Beskar</b>.<br/><br/>
    <a href="#why-use-this-library">Why Use This Library</a>
    ·
+   <a href="#installation">Installation</a>
+   ·
    <a href="#motivation">Motivation</a>
    ·
    <a href="#getting-started">Getting Started</a>
@@ -54,6 +56,28 @@
 - **NativeAOT & Trimming Ready**: 100% reflection-free (`IsAotCompatible` & `IsTrimmable`).
 - **Tests**: 2,257 passing tests (652 **CommonMark** Spec Tests)
 
+## Installation
+
+Install **[Beskar.Markdown](https://www.nuget.org/packages/Beskar.Markdown)** from NuGet:
+
+[![NuGet Version](https://img.shields.io/nuget/v/Beskar.Markdown?style=for-the-badge&logo=nuget)](https://www.nuget.org/packages/Beskar.Markdown)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/Beskar.Markdown?style=for-the-badge&logo=nuget)](https://www.nuget.org/packages/Beskar.Markdown)
+
+**.NET CLI**
+```bash
+dotnet add package Beskar.Markdown
+```
+
+**PackageReference (`.csproj`)**
+```xml
+<PackageReference Include="Beskar.Markdown" Version="*" />
+```
+
+**Package Manager Console**
+```powershell
+Install-Package Beskar.Markdown
+```
+
 ## Motivation
 
 I created this library because I love to learn about deep-level code topics.
@@ -88,7 +112,7 @@ Console.WriteLine(html);
 - **NativeAOT Ready**: Marked `IsAotCompatible` and `IsTrimmable` with zero reflection.
 - **Sluggable Headers**: Automatically generate `id` attributes for headers.
 - **Advanced**: Supports contextual rendering
-- **Tests**: 2,044 passing tests (652 **CommonMark** Spec Tests)
+- **Tests**: 2,257 passing tests (652 **CommonMark** Spec Tests)
 
 ### Currently Supported Blocks & Inlines
 - **Blocks**:
