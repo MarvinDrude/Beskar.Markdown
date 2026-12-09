@@ -6,7 +6,7 @@ internal static class BuiltInDocuments
 {
    public static readonly MarkdownDocument[] SmallSnippets =
    [
-      new("small-greeting", "Hello, **world**! Check out [Beskar.Markdown](https://github.com/MarvinDrude/Beskar.Markdown)."),
+      new("small-greeting", "Hello, **world**! Check out [Beskar.Markdown](https://github.com/Beskar-Libraries/Beskar.Markdown)."),
       new(
          "small-comment",
          """

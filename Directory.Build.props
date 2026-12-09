@@ -5,8 +5,8 @@
       <ImplicitUsings>enable</ImplicitUsings>
       <Nullable>enable</Nullable>
 
-      <Version>11.1.0</Version>
-      <FileVersion>11.1.0</FileVersion>
+      <Version>11.1.1</Version>
+      <FileVersion>11.1.1</FileVersion>
       <AssemblyVersion>11.1.0</AssemblyVersion>
    </PropertyGroup>
 
@@ -17,7 +17,7 @@
       <PackageReadmeFile>README.md</PackageReadmeFile>
       <PackageTags>Markdown CommonMark GFM Parser HTML PlainText Span Performance LowAllocation</PackageTags>
       <PublishRepositoryUrl>true</PublishRepositoryUrl>
-      <RepositoryUrl>https://github.com/MarvinDrude/Beskar.Markdown</RepositoryUrl>
+      <RepositoryUrl>https://github.com/Beskar-Libraries/Beskar.Markdown</RepositoryUrl>
       <IncludeSymbols>true</IncludeSymbols>
       <IncludeSource>true</IncludeSource>
       <EmbedUntrackedSources>true</EmbedUntrackedSources>

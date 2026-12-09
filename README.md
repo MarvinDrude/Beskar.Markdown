@@ -1,6 +1,6 @@
 <h1>
 <p align="center">
-   <img src="https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Resources/logo.png" alt="Logo" width="256" />
+   <img src="https://raw.githubusercontent.com/Beskar-Libraries/Beskar.Markdown/master/Resources/logo.png" alt="Logo" width="256" />
    <br />
    Beskar.Markdown
 </p>
@@ -41,9 +41,9 @@
 ![.NET 11](https://img.shields.io/badge/.NET-11.0-blueviolet)
 ![Code Poetry](https://img.shields.io/badge/code-is_poetry-orange)
 [![NuGet](https://img.shields.io/nuget/v/Beskar.Markdown)](https://www.nuget.org/packages/Beskar.Markdown)
-![Issues](https://img.shields.io/github/issues/MarvinDrude/Beskar.Markdown)
-![Repo Size](https://img.shields.io/github/repo-size/MarvinDrude/Beskar.Markdown.svg)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://raw.githubusercontent.com/MarvinDrude/Beskar.Markdown/master/LICENSE.md)
+![Issues](https://img.shields.io/github/issues/Beskar-Libraries/Beskar.Markdown)
+![Repo Size](https://img.shields.io/github/repo-size/Beskar-Libraries/Beskar.Markdown.svg)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://raw.githubusercontent.com/Beskar-Libraries/Beskar.Markdown/master/LICENSE.md)
 
 ---
 
@@ -676,16 +676,16 @@ public sealed class RedBlockExtension : BaseBlockExtension
 
 ## Documentation
 
-- [Documentation Index](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/README.md)
-- [Rendering & Direct UTF-8](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/RenderingAndUtf8.md)
-- [Safety & Link Controls](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/SafetyAndLinks.md)
-- [Alerts & Custom Containers](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/AlertsAndContainers.md)
-- [Footnotes](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/Footnotes.md)
-- [Mathematics](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/Mathematics.md)
-- [Emphasis Extras & Autolinks](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/EmphasisAndAutolinks.md)
-- [Frontmatter & Sluggable Headers](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/FrontMatterAndHeaders.md)
-- [Template Variables](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/Variables.md)
-- [Code Block Intercept & Extensions](https://github.com/MarvinDrude/Beskar.Markdown/blob/master/Documentation/CodeBlocksAndExtensions.md)
+- [Documentation Index](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/Documentation/README.md)
+- [Rendering & Direct UTF-8](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/Documentation/RenderingAndUtf8.md)
+- [Safety & Link Controls](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/Documentation/SafetyAndLinks.md)
+- [Alerts & Custom Containers](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/Documentation/AlertsAndContainers.md)
+- [Footnotes](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/Documentation/Footnotes.md)
+- [Mathematics](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/Documentation/Mathematics.md)
+- [Emphasis Extras & Autolinks](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/Documentation/EmphasisAndAutolinks.md)
+- [Frontmatter & Sluggable Headers](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/Documentation/FrontMatterAndHeaders.md)
+- [Template Variables](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/Documentation/Variables.md)
+- [Code Block Intercept & Extensions](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/Documentation/CodeBlocksAndExtensions.md)
 
 ## Benchmark Results
 
@@ -793,3 +793,9 @@ dotnet run -c Release --project Beskar.Markdown.StressTests -- --file README.md 
 | UTF-8 HTML (`byte[]`) | 32 | 2.24 GB/s | 71.73 MB/s | 2.53 GB/s (UTF-8) | 122,778 | 21.8 KB | 1.27x |
 
 With `--mode utf8-buffer --scaling`, throughput scaled from `257.66 MB/s` (1 thread) to `4.27 GB/s` (32 threads, `16.96x` speedup, `99–100 B/doc` allocated).
+
+## License
+
+Beskar.Markdown is free and open-source software licensed under the [MIT License](https://github.com/Beskar-Libraries/Beskar.Markdown/blob/master/LICENSE.md).
+
+Disclaimer: Beskar.Markdown is an independent, free, open-source software project and is not affiliated with, endorsed by, or sponsored by The Walt Disney Company or Lucasfilm Ltd.

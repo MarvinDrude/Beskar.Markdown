@@ -40,7 +40,7 @@ Input:
 
 ```markdown
 [Guide](intro.html)
-[Repo](gh:MarvinDrude/Beskar.Markdown)
+[Repo](gh:Beskar-Libraries/Beskar.Markdown)
 [Bad](javascript:alert(1))
 <script>x</script>
 ```
@@ -49,7 +49,7 @@ Output:
 
 ```html
 <p><a href="https://docs.example.com/v2/intro.html" target="_blank" rel="noopener noreferrer">Guide</a>
-<a href="https://github.com/MarvinDrude/Beskar.Markdown" target="_blank" rel="noopener noreferrer">Repo</a>
+<a href="https://github.com/Beskar-Libraries/Beskar.Markdown" target="_blank" rel="noopener noreferrer">Repo</a>
 <a href="">Bad</a>
 &lt;script>x&lt;/script></p>
 ```
